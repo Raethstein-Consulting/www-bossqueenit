@@ -102,9 +102,14 @@ export async function computeSlots(p) {
     leadWindows.set(e, [e.start - total * MIN, e.start]);
   }
   const allBlocked = [...busy, ...leadWindows.values()];
-  const focusBefore = longestGap(allBlocked, dayStart, focusEnd);
+  // Focus blocks already on the calendar (title contains "focus") count as focus time,
+  // so they satisfy the 90-minute rule instead of competing with client time.
+  const focusRe = new RegExp(cfg.focusTitlePattern || 'focus', 'i');
+  const isFocusIv = (iv) => events.some((e) => focusRe.test(e.title || '') && e.start === iv[0] && e.end + buf === iv[1]);
+  const focusGap = (blocked) => longestGap(blocked.filter((iv) => !isFocusIv(iv)), dayStart, focusEnd);
+  const focusBefore = focusGap(allBlocked);
   const focusOk = (blocked) => {
-    const after = longestGap(blocked, dayStart, focusEnd);
+    const after = focusGap(blocked);
     return after >= cfg.focusMinutes || after >= focusBefore;
   };
 

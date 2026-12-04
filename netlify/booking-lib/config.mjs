@@ -22,6 +22,7 @@ export function loadConfig() {
     bufferMinutes: num('BOOKING_BUFFER_MINUTES', 0), // gap after any meeting
     focusMinutes: num('BOOKING_FOCUS_MINUTES', 90),
     focusWindowEnd: env('BOOKING_FOCUS_WINDOW_END', '12:00'),
+    focusTitlePattern: env('BOOKING_FOCUS_TITLE_PATTERN', 'focus'), // calendar events that count as focus time
     slotStepMinutes: num('BOOKING_SLOT_STEP_MINUTES', 15),
     minNoticeHours: num('BOOKING_MIN_NOTICE_HOURS', 12),
     horizonDays: num('BOOKING_HORIZON_DAYS', 30),

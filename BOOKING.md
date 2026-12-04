@@ -11,7 +11,7 @@ Page: `/book` · API: `/api/booking/availability`, `/api/booking/create` (Netlif
 - In person: the prep + drive + parking window before the meeting must be free.
 - In person: after the meeting, there must be time to drive to the next in-person event (+ parking + prep).
 - Online: can't land in the drive window before an existing in-person event.
-- A booking can't break up the 90-minute focus block before noon.
+- A booking can't break up the 90-minute focus block before noon. Events with "Focus" in the title count as that focus time.
 - Free ("transparent") events, declined events, and all-day events don't block time. Reclaim habits marked free stay bookable.
 - Events whose location is a Zoom/Teams/Meet link or "phone" are treated as online; anything else in Location is treated as an address.
 - 12 hours minimum notice, 30 days ahead.

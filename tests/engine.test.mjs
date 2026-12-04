@@ -93,3 +93,11 @@ test('when the morning has no focus block left, bookings cannot shrink it furthe
   assert.ok(s.includes('08:30')); // the 45-min gap survives
   assert.ok(s.includes('12:00'));
 });
+
+test('a Focus block on the calendar satisfies the focus rule, so client time stays bookable', async () => {
+  const events = [{ ...ev('09:00', '10:30'), title: '🎯 Focus: ClickUp Tasks' }];
+  const s = await run({ mode: 'online', durationMin: 30, events });
+  assert.ok(!s.includes('09:00')); // the focus block itself is busy
+  assert.ok(s.includes('10:30')); // client time right after is open
+  assert.ok(s.includes('11:00'));
+});
