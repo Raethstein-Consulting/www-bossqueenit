@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Book a meeting | Boss Queen IT</title>
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600&family=Roboto:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --brand: #5e17eb;      /* Boss Queen IT purple */
+    --accent: #e891af;     /* Boss Queen IT pink */
+    --brand-ink: #ffffff;
+    --ink: #1d1b22;
+    --muted: #6b6775;
+    --line: #e3e0ea;
+    --bg: #faf9fc;
+    --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 Roboto, system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
+  main { max-width: 640px; margin: 0 auto; padding: 32px 20px 64px; }
+  header { border-bottom: 3px solid var(--accent); background: #fff; padding: 10px 20px; }
+  header img { height: 56px; width: auto; display: block; }
+  h1 { font-family: Poppins, sans-serif; font-size: 1.6rem; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  section { margin-bottom: 28px; }
+  section[hidden] { display: none; }
+  h2 { font-size: 1rem; margin: 0 0 10px; }
+  .choices { display: flex; flex-wrap: wrap; gap: 8px; }
+  button.choice { border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: var(--radius); padding: 10px 14px; font: inherit; cursor: pointer; }
+  button.choice:hover { border-color: var(--brand); }
+  button.choice[aria-pressed="true"] { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
+  button.choice small { display: block; opacity: .75; font-size: .8rem; }
+  .times button.choice { min-width: 92px; }
+  label { display: block; font-weight: 600; font-size: .9rem; margin: 12px 0 4px; }
+  input, textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); font: inherit; background: #fff; }
+  textarea { min-height: 90px; resize: vertical; }
+  .primary { margin-top: 16px; background: var(--brand); color: var(--brand-ink); border: 0; border-radius: var(--radius); padding: 12px 20px; font: inherit; font-weight: 600; cursor: pointer; }
+  .primary:disabled { opacity: .5; cursor: default; }
+  .note { color: var(--muted); font-size: .9rem; }
+  .error { color: #b00020; }
+  .hp { position: absolute; left: -9999px; }
+  .done { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; }
+</style>
+</head>
+<body>
+<header><a href="/"><img src="/Logo_pic.png" alt="Boss Queen IT home"></a></header>
+<main>
+  <h1>Book time with <span id="owner">Boss Queen IT</span></h1>
+  <p class="sub">Pick what you need, how you'd like to meet, and a time that works.</p>
+
+  <section id="s-type"><h2>1. What do you need?</h2><div class="choices" id="types"></div></section>
+
+  <section id="s-mode" hidden>
+    <h2>2. Online or in person?</h2>
+    <div class="choices" id="modes"></div>
+    <div id="addr-wrap" hidden>
+      <label for="address">Address where we'll meet</label>
+      <input id="address" autocomplete="street-address" placeholder="Street, city, state, ZIP">
+      <p class="note">We use this to plan travel so we arrive on time.</p>
+    </div>
+  </section>
+
+  <section id="s-date" hidden><h2>3. Pick a day</h2><div class="choices" id="dates"></div></section>
+
+  <section id="s-time" hidden>
+    <h2>4. Pick a time</h2>
+    <p class="note" id="tz-note"></p>
+    <div class="choices times" id="times"></div>
+    <p id="time-msg" class="note"></p>
+  </section>
+
+  <section id="s-form" hidden>
+    <h2>5. Your details</h2>
+    <form id="form" novalidate>
+      <label for="name">Name</label><input id="name" required autocomplete="name">
+      <label for="email">Email</label><input id="email" type="email" required autocomplete="email">
+      <label for="phone">Phone <span class="note" id="phone-hint">(optional)</span></label><input id="phone" type="tel" autocomplete="tel">
+      <label for="notes">What can we help with?</label><textarea id="notes"></textarea>
+      <input class="hp" id="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+      <button class="primary" id="submit" type="submit">Confirm booking</button>
+      <p id="form-msg" class="error" role="alert"></p>
+    </form>
+  </section>
+
+  <section id="s-done" hidden><div class="done" id="done"></div></section>
+</main>
+
+<script>
+const API = '/api/booking';
+const $ = (id) => document.getElementById(id);
+const state = { type: null, mode: null, date: null, start: null, tz: 'America/New_York' };
+let info;
+
+function choice(label, small, onClick) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'choice'; b.setAttribute('aria-pressed', 'false');
+  b.textContent = label;
+  if (small) { const s = document.createElement('small'); s.textContent = small; b.appendChild(s); }
+  b.addEventListener('click', () => {
+    b.parentElement.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', 'false'));
+    b.setAttribute('aria-pressed', 'true');
+    onClick();
+  });
+  return b;
+}
+const show = (id, on = true) => { $(id).hidden = !on; };
+const fmtDate = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+const fmtTime = (iso) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: state.tz });
+const fmtLong = (iso) => new Date(iso).toLocaleString('en-US', { weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: state.tz, timeZoneName: 'short' });
+
+function resetFrom(step) {
+  const order = ['s-mode', 's-date', 's-time', 's-form'];
+  order.slice(order.indexOf(step)).forEach((s) => show(s, false));
+  if (step === 's-date' || step === 's-mode') state.date = null;
+  state.start = null;
+}
+
+async function init() {
+  const r = await fetch(API + '/availability');
+  info = await r.json();
+  state.tz = info.timeZone;
+  $('owner').textContent = info.ownerName;
+  $('tz-note').textContent = 'Times are shown in ' + new Date().toLocaleTimeString('en-US', { timeZone: state.tz, timeZoneName: 'long' }).split(' ').slice(2).join(' ') + '.';
+  info.meetingTypes.forEach((t) => $('types').appendChild(choice(t.label, t.minutes + ' min', () => pickType(t))));
+}
+
+function pickType(t) {
+  state.type = t; resetFrom('s-mode');
+  const modes = $('modes'); modes.innerHTML = '';
+  if (t.modes.includes('online')) modes.appendChild(choice('Online', 'video call', () => pickMode('online')));
+  if (t.modes.includes('inperson')) modes.appendChild(choice('In person', 'we come to you', () => pickMode('inperson')));
+  show('addr-wrap', false); show('s-mode');
+}
+
+function pickMode(m) {
+  state.mode = m; resetFrom('s-date');
+  show('addr-wrap', m === 'inperson');
+  $('phone-hint').textContent = m === 'inperson' ? '(needed for in-person visits)' : '(optional)';
+  const dates = $('dates'); dates.innerHTML = '';
+  info.dates.forEach((d) => dates.appendChild(choice(fmtDate(d), null, () => pickDate(d))));
+  show('s-date');
+}
+$('address').addEventListener('change', () => { if (state.date) pickDate(state.date); });
+
+async function pickDate(d) {
+  state.date = d; state.start = null; show('s-form', false);
+  const times = $('times'); times.innerHTML = '';
+  if (state.mode === 'inperson' && $('address').value.trim().length < 8) {
+    $('time-msg').textContent = 'Enter the meeting address above first.'; show('s-time'); $('address').focus(); return;
+  }
+  $('time-msg').textContent = 'Checking availability…'; show('s-time');
+  const q = new URLSearchParams({ date: d, type: state.type.id, mode: state.mode, address: state.mode === 'inperson' ? $('address').value.trim() : '' });
+  try {
+    const r = await fetch(API + '/availability?' + q);
+    const j = await r.json();
+    if (!r.ok) { $('time-msg').textContent = j.error; return; }
+    if (state.date !== d) return; // user clicked another day meanwhile
+    $('time-msg').textContent = j.slots.length ? '' : 'No openings that day. Please try another day.';
+    j.slots.forEach((s) => times.appendChild(choice(fmtTime(s.start), null, () => { state.start = s.start; show('s-form'); $('name').focus(); })));
+  } catch { $('time-msg').textContent = 'Could not load times. Please try again.'; }
+}
+
+$('form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  $('form-msg').textContent = ''; $('submit').disabled = true;
+  const body = {
+    type: state.type.id, mode: state.mode, date: state.date, start: state.start,
+    address: $('address').value.trim(), name: $('name').value.trim(), email: $('email').value.trim(),
+    phone: $('phone').value.trim(), notes: $('notes').value.trim(), website: $('website').value,
+  };
+  try {
+    const r = await fetch(API + '/create', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json();
+    if (!r.ok) { $('form-msg').textContent = j.error; if (r.status === 409) pickDate(state.date); return; }
+    ['s-type', 's-mode', 's-date', 's-time', 's-form'].forEach((s) => show(s, false));
+    const done = $('done'); done.innerHTML = '';
+    const h = document.createElement('h2'); h.textContent = "You're booked.";
+    const p = document.createElement('p'); p.textContent = `${state.type.label}, ${fmtLong(j.start)}${state.mode === 'inperson' ? ' at ' + body.address : ''}. A calendar invite is on its way to ${body.email}.`;
+    done.append(h, p);
+    if (j.meetLink) { const a = document.createElement('p'); a.textContent = 'Video link: ' + j.meetLink; done.append(a); }
+    show('s-done');
+  } catch { $('form-msg').textContent = 'Something went wrong. Please try again.'; }
+  finally { $('submit').disabled = false; }
+});
+
+init().catch(() => { $('types').textContent = 'Booking is temporarily unavailable.'; });
+</script>
+</body>
+</html>

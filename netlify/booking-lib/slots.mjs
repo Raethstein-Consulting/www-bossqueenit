@@ -1,0 +1,54 @@
+// Glue: validate a request, pull the day's calendar, run the engine with real drive times.
+import { computeSlots } from './engine.mjs';
+import { listBusyEvents, driveMinutes } from './google.mjs';
+import { zonedTime, addDays, localDate, weekday } from './time.mjs';
+
+export class BadRequest extends Error {}
+
+export function bookableDates(cfg, now = Date.now()) {
+  const today = localDate(now, cfg.timeZone);
+  const out = [];
+  for (let i = 0; i <= cfg.horizonDays; i++) {
+    const d = addDays(today, i);
+    if (cfg.workDays.includes(weekday(d))) out.push(d);
+  }
+  return out;
+}
+
+export function validate(cfg, q, now = Date.now()) {
+  const date = String(q.date || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !bookableDates(cfg, now).includes(date)) throw new BadRequest('Pick a date from the list.');
+  const type = cfg.meetingTypes.find((t) => t.id === q.type);
+  if (!type) throw new BadRequest('Pick a meeting type.');
+  const mode = q.mode === 'inperson' ? 'inperson' : q.mode === 'online' ? 'online' : null;
+  if (!mode || !type.modes.includes(mode)) throw new BadRequest('Pick online or in person.');
+  const address = String(q.address || '').trim().slice(0, 300);
+  if (mode === 'inperson' && address.length < 8) throw new BadRequest('Enter the full street address for an in-person meeting.');
+  return { date, type, mode, address: mode === 'inperson' ? address : '' };
+}
+
+export async function slotsFor(cfg, v, now = Date.now()) {
+  const from = +zonedTime(v.date, '00:00', cfg.timeZone);
+  const to = +zonedTime(addDays(v.date, 1), '00:00', cfg.timeZone);
+  const events = await listBusyEvents(cfg, from, to);
+  return computeSlots({
+    cfg,
+    date: v.date,
+    events,
+    mode: v.mode,
+    durationMin: v.type.minutes,
+    clientAddress: v.address,
+    now,
+    drive: (a, b, depart) => driveMinutes(cfg, a, b, depart),
+  });
+}
+
+export const json = (status, body) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+
+export function errorResponse(err) {
+  if (err instanceof BadRequest) return json(400, { error: err.message });
+  if (err.code === 'NO_ROUTE') return json(400, { error: "We couldn't find a driving route to that address. Please check it." });
+  console.error(err);
+  return json(500, { error: 'Something went wrong. Please try again or contact us directly.' });
+}

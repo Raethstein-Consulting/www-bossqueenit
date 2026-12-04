@@ -1,0 +1,52 @@
+# Travel-aware booking page
+
+Clients pick a meeting type, online or in person, a day, and a time. In-person times account for
+10 min prep + live-traffic drive time from wherever Ocean was last (home at the start of the day)
++ 5 min parking, and make sure she can still reach her next in-person appointment.
+
+Page: `/book` · API: `/api/booking/availability`, `/api/booking/create` (Netlify Functions, no npm packages).
+
+## Rules it enforces
+- Mon to Fri, first meeting from 8:30, every meeting ends by 5:00 pm. Drive time also starts no earlier than 8:30.
+- In person: the prep + drive + parking window before the meeting must be free.
+- In person: after the meeting, there must be time to drive to the next in-person event (+ parking + prep).
+- Online: can't land in the drive window before an existing in-person event.
+- A booking can't break up the 90-minute focus block before noon.
+- Free ("transparent") events, declined events, and all-day events don't block time. Reclaim habits marked free stay bookable.
+- Events whose location is a Zoom/Teams/Meet link or "phone" are treated as online; anything else in Location is treated as an address.
+- 12 hours minimum notice, 30 days ahead.
+- In-person bookings also add a "🚗 Prep + drive" block before the meeting on Ocean's calendar.
+
+All of these are environment variables (see `netlify/booking-lib/config.mjs`).
+
+## Files
+| Path | What it is |
+|---|---|
+| `book/index.html` | The booking page |
+| `netlify/functions/booking-availability.mjs` | Returns open times |
+| `netlify/functions/booking-create.mjs` | Re-checks the time, creates the calendar event and invite |
+| `netlify/booking-lib/engine.mjs` | The scheduling rules |
+| `netlify/booking-lib/google.mjs` | Google Calendar + Routes API calls |
+| `tests/engine.test.mjs` | Tests: `node --test tests/engine.test.mjs` |
+| `scripts/get-google-refresh-token.mjs` | One-time Google sign-in helper |
+
+## Netlify environment variables
+| Name | Example | Required |
+|---|---|---|
+| `GOOGLE_CLIENT_ID` | from Google Cloud OAuth client | yes |
+| `GOOGLE_CLIENT_SECRET` | from Google Cloud OAuth client | yes |
+| `GOOGLE_REFRESH_TOKEN` | from the helper script | yes |
+| `GOOGLE_MAPS_SERVER_KEY` | Maps key restricted to Routes API | yes |
+| `BOOKING_HOME_ADDRESS` | your home street address | yes |
+| `BOOKING_CALENDAR_IDS` | `ocean@bossqueenit.com,admin@bossqueenit.com` (first one gets bookings) | yes |
+| `BOOKING_MEETING_TYPES` | JSON list of `{id,label,minutes,modes}` | no |
+| `BOOKING_ONLINE_LINK` | Zoom room URL; blank = Google Meet | no |
+| `BOOKING_IGNORE_TITLE_PREFIXES` | `🚌|😎` (ignore Reclaim buffers while both run) | no |
+| `BOOKING_BUFFER_MINUTES`, `BOOKING_TRAFFIC_PADDING_PCT`, `BOOKING_MIN_NOTICE_HOURS`, `BOOKING_HORIZON_DAYS` | tuning | no |
+
+Mark the Google values as secrets in Netlify.
+
+## Cost
+Traffic-aware drive times bill as Routes API "Compute Routes Pro": 5,000 free per month, then $10 per 1,000
+(checked 2026-12-04). Each in-person availability check makes a handful of calls (cached per 30-minute
+departure window). Set a daily quota on the Routes API in Google Cloud so abuse can't run up a bill.
