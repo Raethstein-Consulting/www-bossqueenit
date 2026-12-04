@@ -57,7 +57,7 @@ export function longestGap(blocked, from, to) {
  */
 export async function computeSlots(p) {
   const { cfg, date, mode, durationMin, now } = p;
-  if (!cfg.workDays.includes(weekday(date))) return [];
+  if (!cfg.workDays.includes(weekday(date)) || (cfg.blockedDates || []).includes(date)) return [];
   if (mode === 'inperson' && !p.clientAddress) throw new Error('clientAddress required for in-person');
 
   const tz = cfg.timeZone;

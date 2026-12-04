@@ -2,6 +2,7 @@
 import { computeSlots } from './engine.mjs';
 import { listBusyEvents, driveMinutes } from './google.mjs';
 import { zonedTime, addDays, localDate, weekday } from './time.mjs';
+import { missingSettings } from './config.mjs';
 
 export class BadRequest extends Error {}
 
@@ -10,7 +11,7 @@ export function bookableDates(cfg, now = Date.now()) {
   const out = [];
   for (let i = 0; i <= cfg.horizonDays; i++) {
     const d = addDays(today, i);
-    if (cfg.workDays.includes(weekday(d))) out.push(d);
+    if (cfg.workDays.includes(weekday(d)) && !cfg.blockedDates.includes(d)) out.push(d);
   }
   return out;
 }
@@ -28,6 +29,13 @@ export function validate(cfg, q, now = Date.now()) {
 }
 
 export async function slotsFor(cfg, v, now = Date.now()) {
+  const missing = missingSettings();
+  if (missing.length) {
+    const err = new Error('Missing settings');
+    err.code = 'NOT_CONFIGURED';
+    err.missing = missing; // names only, never values
+    throw err;
+  }
   const from = +zonedTime(v.date, '00:00', cfg.timeZone);
   const to = +zonedTime(addDays(v.date, 1), '00:00', cfg.timeZone);
   const events = await listBusyEvents(cfg, from, to);
@@ -48,6 +56,7 @@ export const json = (status, body) =>
 
 export function errorResponse(err) {
   if (err instanceof BadRequest) return json(400, { error: err.message });
+  if (err.code === 'NOT_CONFIGURED') return json(503, { error: 'Online booking is being set up. Please check back soon.', missing: err.missing });
   if (err.code === 'NO_ROUTE') return json(400, { error: "We couldn't find a driving route to that address. Please check it." });
   console.error(err);
   return json(500, { error: 'Something went wrong. Please try again or contact us directly.' });

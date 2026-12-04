@@ -41,6 +41,7 @@ All of these are environment variables (see `netlify/booking-lib/config.mjs`).
 | `BOOKING_CALENDAR_IDS` | `ocean@bossqueenit.com,admin@bossqueenit.com` (first one gets bookings) | yes |
 | `BOOKING_MEETING_TYPES` | JSON list of `{id,label,minutes,modes}` | no |
 | `BOOKING_ONLINE_LINK` | Zoom room URL; blank = Google Meet | no |
+| `BOOKING_BLOCKED_DATES` | `2026-12-24,2026-12-25,2027-01-01` (days off) | no |
 | `BOOKING_IGNORE_TITLE_PREFIXES` | `🚌|😎` (ignore Reclaim buffers while both run) | no |
 | `BOOKING_BUFFER_MINUTES`, `BOOKING_TRAFFIC_PADDING_PCT`, `BOOKING_MIN_NOTICE_HOURS`, `BOOKING_HORIZON_DAYS` | tuning | no |
 
@@ -50,3 +51,5 @@ Mark the Google values as secrets in Netlify.
 Traffic-aware drive times bill as Routes API "Compute Routes Pro": 5,000 free per month, then $10 per 1,000
 (checked 2026-12-04). Each in-person availability check makes a handful of calls (cached per 30-minute
 departure window). Set a daily quota on the Routes API in Google Cloud so abuse can't run up a bill.
+
+After adding or changing environment variables, redeploy (Netlify: Deploys > Trigger deploy) so the functions pick them up.

@@ -11,6 +11,8 @@ export function loadConfig() {
     // Calendars whose events count as busy. The first one receives new bookings.
     calendarIds: env('BOOKING_CALENDAR_IDS', 'primary').split(',').map((s) => s.trim()).filter(Boolean),
     workDays: env('BOOKING_WORK_DAYS', '1,2,3,4,5').split(',').map(Number), // Mon-Fri
+    // Days off (YYYY-MM-DD, comma-separated), e.g. holidays.
+    blockedDates: env('BOOKING_BLOCKED_DATES', '').split(',').map((s) => s.trim()).filter(Boolean),
     dayStart: env('BOOKING_DAY_START', '08:30'),
     lastMeetingEnd: env('BOOKING_LAST_MEETING_END', '17:00'), // no meetings after 5pm
     travelBeforeDayStart: env('BOOKING_TRAVEL_BEFORE_DAY_START', 'false') === 'true',
@@ -43,4 +45,11 @@ export function loadConfig() {
       mapsKey: env('GOOGLE_MAPS_SERVER_KEY', ''),
     },
   };
+}
+
+/** Names (never values) of required settings that are missing. */
+export function missingSettings() {
+  return ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GOOGLE_REFRESH_TOKEN', 'GOOGLE_MAPS_SERVER_KEY', 'BOOKING_HOME_ADDRESS'].filter(
+    (k) => !process.env[k]
+  );
 }
