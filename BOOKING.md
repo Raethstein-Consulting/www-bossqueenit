@@ -9,13 +9,18 @@ Page: `/book` · API: `/api/booking/availability`, `/api/booking/create` (Netlif
 ## Rules it enforces
 - Mon to Fri, first meeting from 8:30, every meeting ends by 5:00 pm. Drive time also starts no earlier than 8:30.
 - In person: the prep + drive + parking window before the meeting must be free.
-- In person: after the meeting, there must be time to drive to the next in-person event (+ parking + prep).
+- In person: after the meeting, there must be time to drive to the next in-person event (+ parking + prep), or, if nothing follows within 90 minutes, to drive home without running into another meeting.
+- Stops more than 90 minutes apart: she goes home in between. Closer stops: she drives straight from one to the next.
+- The drive home after a stop is blocked for online meetings too.
+- Calendar addresses with no city (e.g. "1200 SW 6th St") get ", Gainesville, FL" added.
 - Online: can't land in the drive window before an existing in-person event.
 - A booking can't break up the 90-minute focus block before noon. Events with "Focus" in the title count as that focus time.
 - Free ("transparent") events, declined events, and all-day events don't block time. Reclaim habits marked free stay bookable.
 - Events whose location is a Zoom/Teams/Meet link or "phone" are treated as online; anything else in Location is treated as an address.
 - 12 hours minimum notice, 30 days ahead.
-- In-person bookings also add a "🚗 Prep + drive" block before the meeting on Ocean's calendar.
+- In-person bookings add 🚗 blocks on Ocean's calendar: "Prep + drive" before the meeting, and "Drive home" or "Prep + drive: next appointment" after it. Earlier 🚗 blocks the page made are moved or removed when a new booking changes the route. 🚗 events never count as busy; the page recalculates travel from addresses.
+- The client's name, email, phone, address and notes go in the meeting notes.
+- Each client is saved to Google Contacts (or an existing contact with that email is updated), with the meeting details at the top of the contact's notes. If Contacts fails, the booking still goes through.
 
 All of these are environment variables (see `netlify/booking-lib/config.mjs`).
 
@@ -28,7 +33,7 @@ All of these are environment variables (see `netlify/booking-lib/config.mjs`).
 | `netlify/booking-lib/engine.mjs` | The scheduling rules |
 | `netlify/booking-lib/google.mjs` | Google Calendar + Routes API calls |
 | `tests/engine.test.mjs` | Tests: `node --test tests/engine.test.mjs` |
-| `scripts/get-google-refresh-token.mjs` | One-time Google sign-in helper |
+| `scripts/get-google-refresh-token.sh` | One-time Google sign-in helper (zsh + curl) |
 
 ## Netlify environment variables
 | Name | Example | Required |
@@ -41,6 +46,9 @@ All of these are environment variables (see `netlify/booking-lib/config.mjs`).
 | `BOOKING_CALENDAR_IDS` | `ocean@bossqueenit.com,admin@bossqueenit.com` (first one gets bookings) | yes |
 | `BOOKING_MEETING_TYPES` | JSON list of `{id,label,minutes,modes}` | no |
 | `BOOKING_ONLINE_LINK` | Zoom room URL; blank = Google Meet | no |
+| `BOOKING_DEFAULT_CITY` | `Gainesville, FL` (default) | no |
+| `BOOKING_GO_HOME_GAP_MINUTES` | `90` (default) | no |
+| `BOOKING_SAVE_CONTACTS` | `true` (default); `false` turns Contacts off | no |
 | `BOOKING_BLOCKED_DATES` | `2026-12-24,2026-12-25,2027-01-01` (days off) | no |
 | `BOOKING_IGNORE_TITLE_PREFIXES` | `🚌|😎` (ignore Reclaim buffers while both run) | no |
 | `BOOKING_BUFFER_MINUTES`, `BOOKING_TRAFFIC_PADDING_PCT`, `BOOKING_MIN_NOTICE_HOURS`, `BOOKING_HORIZON_DAYS` | tuning | no |
@@ -53,3 +61,9 @@ Traffic-aware drive times bill as Routes API "Compute Routes Pro": 5,000 free pe
 departure window). Set a daily quota on the Routes API in Google Cloud so abuse can't run up a bill.
 
 After adding or changing environment variables, redeploy (Netlify: Deploys > Trigger deploy) so the functions pick them up.
+
+## Google Contacts setup
+Saving contacts needs the People API and the Contacts permission on the refresh token:
+1. Google Cloud > APIs & Services > Library: enable **People API**.
+2. Get a new refresh token with `scripts/get-google-refresh-token.sh` (it asks for Calendar and Contacts).
+3. Replace `GOOGLE_REFRESH_TOKEN` in Netlify and redeploy.

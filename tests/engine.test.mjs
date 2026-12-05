@@ -63,7 +63,25 @@ test('online meetings cannot sit in the drive window before an in-person appoint
   assert.ok(s.includes('11:45'));
   assert.ok(!s.includes('12:00')); // overlaps 12:25-13:00 travel window
   assert.ok(!s.includes('12:30'));
-  assert.ok(s.includes('14:00')); // online right after is fine
+  assert.ok(!s.includes('14:00')); // she's driving home 14:00-14:20
+  assert.ok(s.includes('14:30'));
+});
+
+test('after the last in-person stop, the drive home must be free', async () => {
+  const events = [ev('15:00', '16:00')]; // online meeting at 3pm
+  const s = await run({ mode: 'inperson', durationMin: 30, clientAddress: '50 Client Ave', events });
+  assert.ok(s.includes('14:00')); // ends 14:30, home by 14:50
+  assert.ok(!s.includes('14:15')); // home by 15:05 would overlap the 3pm call
+});
+
+test('in person after an in-person stop goes there directly, not via home', async () => {
+  const events = [ev('13:00', '14:00', '100 Main St, Town')];
+  const s = await computeSlots({ cfg, date: DATE, events, now, drive: drive20, mode: 'inperson', durationMin: 30, clientAddress: '50 Client Ave' });
+  const first = s.find((x) => x.start >= at('14:00'));
+  assert.equal(hm(first.start), '14:45'); // 14:00 + 35 min lead -> 14:35 -> 14:45 (not blocked by a drive home)
+  assert.equal(first.from, '100 Main St, Town');
+  assert.equal(first.after.kind, 'home');
+  assert.equal(first.prev.location, '100 Main St, Town');
 });
 
 test('drive starts from the last in-person location, not home', async () => {
@@ -100,4 +118,19 @@ test('a Focus block on the calendar satisfies the focus rule, so client time sta
   assert.ok(!s.includes('09:00')); // the focus block itself is busy
   assert.ok(s.includes('10:30')); // client time right after is open
   assert.ok(s.includes('11:00'));
+});
+
+test('with a long gap after a stop she goes home first, so the next trip starts from home', async () => {
+  const events = [ev('09:00', '10:00', '100 Main St, Town')];
+  const s = await computeSlots({ cfg, date: DATE, events, now, drive: drive20, mode: 'inperson', durationMin: 30, clientAddress: '50 Client Ave' });
+  const near = s.find((x) => x.start === at('14:00'));
+  assert.equal(near.from, cfg.homeAddress); // 4 hours after the 9am stop
+  assert.equal(near.prev, null);
+});
+
+test('the drive home after a stop blocks online meetings', async () => {
+  const events = [ev('13:00', '14:00', '100 Main St, Town')];
+  const s = await run({ mode: 'online', durationMin: 30, events });
+  assert.ok(!s.includes('14:00'));
+  assert.ok(s.includes('14:30'));
 });

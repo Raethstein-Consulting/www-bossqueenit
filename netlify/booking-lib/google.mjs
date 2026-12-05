@@ -39,6 +39,15 @@ async function gcal(g, path, init = {}) {
   return res.status === 204 ? null : res.json();
 }
 
+export const TRAVEL_PREFIX = '🚗';
+export const TRAVEL_MARK = 'Added by the booking page.';
+
+/** "1200 SW 6th St" -> "1200 SW 6th St, Gainesville, FL" when an address has no city. */
+export function withDefaultCity(cfg, loc) {
+  if (!loc || !cfg.defaultCity || loc.includes(',') || /^https?:/i.test(loc.trim())) return loc;
+  return `${loc.trim()}, ${cfg.defaultCity}`;
+}
+
 /**
  * Busy, timed events between two instants across all configured calendars.
  * Skips: free ("transparent") events, cancelled events, events Ocean declined, all-day events,
@@ -46,6 +55,7 @@ async function gcal(g, path, init = {}) {
  */
 export async function listBusyEvents(cfg, timeMinMs, timeMaxMs) {
   const seen = new Map();
+  const travelBlocks = [];
   for (const calId of cfg.calendarIds) {
     let pageToken;
     do {
@@ -55,7 +65,7 @@ export async function listBusyEvents(cfg, timeMinMs, timeMaxMs) {
         singleEvents: 'true',
         orderBy: 'startTime',
         maxResults: '250',
-        fields: 'nextPageToken,items(id,iCalUID,status,summary,location,start,end,transparency,attendees(self,responseStatus))',
+        fields: 'nextPageToken,items(id,iCalUID,status,summary,description,location,start,end,transparency,attendees(self,responseStatus))',
       });
       if (pageToken) q.set('pageToken', pageToken);
       let data;
@@ -70,18 +80,36 @@ export async function listBusyEvents(cfg, timeMinMs, timeMaxMs) {
         if (!e.start?.dateTime || !e.end?.dateTime) continue; // all-day
         if (e.attendees?.some((a) => a.self && a.responseStatus === 'declined')) continue;
         const title = e.summary || '';
-        if (cfg.ignoreTitlePrefixes.some((pfx) => title.startsWith(pfx))) continue;
         const start = Date.parse(e.start.dateTime);
         const end = Date.parse(e.end.dateTime);
+        // 🚗 travel blocks are recalculated from real addresses, so they never count as busy.
+        // Ones the booking page made are kept aside so a new booking can move or remove them.
+        if (title.startsWith(TRAVEL_PREFIX)) {
+          if ((e.description || '').includes(TRAVEL_MARK)) travelBlocks.push({ id: e.id, calId, title, start, end });
+          continue;
+        }
+        if (cfg.ignoreTitlePrefixes.some((pfx) => title.startsWith(pfx))) continue;
         const key = `${e.iCalUID || e.id}|${start}`;
         const prev = seen.get(key);
         // Keep the copy that has a location, if only one does.
-        if (!prev || (!prev.location && e.location)) seen.set(key, { start, end, location: e.location || null, title });
+        const location = withDefaultCity(cfg, e.location || null);
+        if (!prev || (!prev.location && location)) seen.set(key, { start, end, location, title });
       }
       pageToken = data.nextPageToken;
     } while (pageToken);
   }
-  return [...seen.values()];
+  return { events: [...seen.values()], travelBlocks };
+}
+
+export async function updateEvent(cfg, calId, id, patch) {
+  return gcal(cfg.google, `/calendars/${encodeURIComponent(calId)}/events/${encodeURIComponent(id)}?sendUpdates=none`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  });
+}
+
+export async function deleteEvent(cfg, calId, id) {
+  return gcal(cfg.google, `/calendars/${encodeURIComponent(calId)}/events/${encodeURIComponent(id)}?sendUpdates=none`, { method: 'DELETE' });
 }
 
 export async function createEvent(cfg, body, { sendUpdates = 'all', meet = false } = {}) {
@@ -104,6 +132,7 @@ export async function driveMinutes(cfg, from, to, departMs) {
     destination: { address: to },
     travelMode: 'DRIVE',
     routingPreference: 'TRAFFIC_AWARE',
+    regionCode: 'us',
   };
   if (departMs > Date.now() + 60_000) body.departureTime = new Date(departMs).toISOString();
   const res = await fetch('https://routes.googleapis.com/directions/v2:computeRoutes', {
@@ -128,4 +157,58 @@ export async function driveMinutes(cfg, from, to, departMs) {
     throw err;
   }
   return Math.ceil(parseInt(dur, 10) / 60);
+}
+
+// ---------- Google Contacts (People API) ----------
+
+async function people(g, path, init = {}) {
+  const token = await accessToken(g);
+  const res = await fetch(`https://people.googleapis.com/v1/${path}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(init.headers || {}) },
+  });
+  if (!res.ok) {
+    const err = new Error(`People API ${path} failed: ${res.status} ${await res.text()}`);
+    err.diag = `contacts_${res.status}`;
+    throw err;
+  }
+  return res.json();
+}
+
+/**
+ * Adds the client to Ocean's Google Contacts, or, if a contact with that email exists,
+ * adds this meeting to the top of its notes. Requires the contacts scope on the refresh token.
+ */
+export async function saveContact(cfg, { name, email, phone, address, note }) {
+  const g = cfg.google;
+  const readMask = 'names,emailAddresses,biographies';
+  // Google asks for an empty "warm-up" search before searchContacts returns fresh results.
+  await people(g, `people:searchContacts?query=&readMask=${readMask}`);
+  const found = await people(g, `people:searchContacts?query=${encodeURIComponent(email)}&readMask=${readMask}&pageSize=10`);
+  const match = (found.results || [])
+    .map((r) => r.person)
+    .find((p) => (p.emailAddresses || []).some((e) => (e.value || '').toLowerCase() === email.toLowerCase()));
+
+  if (match) {
+    const old = match.biographies?.[0]?.value || '';
+    await people(g, `${match.resourceName}:updateContact?updatePersonFields=biographies`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        etag: match.etag,
+        biographies: [{ value: old ? `${note}\n\n${old}` : note, contentType: 'TEXT_PLAIN' }],
+      }),
+    });
+    return { action: 'updated' };
+  }
+  await people(g, 'people:createContact', {
+    method: 'POST',
+    body: JSON.stringify({
+      names: [{ unstructuredName: name }],
+      emailAddresses: [{ value: email }],
+      ...(phone ? { phoneNumbers: [{ value: phone }] } : {}),
+      ...(address ? { addresses: [{ formattedValue: address }] } : {}),
+      biographies: [{ value: note, contentType: 'TEXT_PLAIN' }],
+    }),
+  });
+  return { action: 'created' };
 }

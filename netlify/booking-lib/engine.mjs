@@ -6,7 +6,10 @@
 //  - In person: before the meeting Ocean needs prep + drive (from wherever she was last,
 //    or home if it's her first stop) + parking. That whole window must be free.
 //  - In person: after the meeting she must still reach her next in-person event in time
-//    (drive + parking + prep before it).
+//    (drive + parking + prep before it), or, if nothing follows soon, drive home without
+//    running into another meeting.
+//  - Between stops more than goHomeGapMinutes (90) apart she goes home; the drive home is
+//    blocked for online meetings. Closer stops are driven between directly.
 //  - Online: the meeting can't overlap a busy event or the travel window before an
 //    existing in-person event.
 //  - A booking can't destroy the 90-minute focus block before noon. If the day already
@@ -89,11 +92,19 @@ export async function computeSlots(p) {
     const d = await driveMin(fromAddr, toAddr, depart);
     return { total: cfg.prepMinutes + d + cfg.parkingMinutes, drive: d };
   }
-  const lastLocationBefore = (t) => {
-    let loc = home;
-    for (const e of physical) if (e.end <= t) loc = e.location;
-    return loc;
+  // With a long enough gap between stops, Ocean goes home in between; otherwise she drives
+  // straight from one address to the next.
+  const homeGap = (cfg.goHomeGapMinutes ?? 90) * MIN;
+  const lastStopBefore = (t) => {
+    let last = null;
+    for (const e of physical) if (e.end <= t && (!last || e.end >= last.end)) last = e;
+    return last;
   };
+  const directFrom = (t) => {
+    const last = lastStopBefore(t);
+    return last && t - last.end <= homeGap ? last : null;
+  };
+  const lastLocationBefore = (t) => directFrom(t)?.location || home;
 
   // Travel windows in front of in-person events already on the calendar.
   const leadWindows = new Map(); // event -> [start, end]
@@ -101,7 +112,16 @@ export async function computeSlots(p) {
     const { total } = await leadMin(lastLocationBefore(e.start), e.location, e.start);
     leadWindows.set(e, [e.start - total * MIN, e.start]);
   }
-  const allBlocked = [...busy, ...leadWindows.values()];
+  // Drive home after any in-person stop that isn't followed closely by another one.
+  const homeWindows = new Map(); // event -> [start, end]
+  for (const e of physical) {
+    const next = physical.find((n) => n !== e && n.start >= e.end);
+    if (next && next.start - e.end <= homeGap) continue;
+    if (norm(e.location) === norm(home)) continue;
+    const d = await driveMin(e.location, home, e.end);
+    homeWindows.set(e, [e.end, e.end + d * MIN]);
+  }
+  const allBlocked = [...busy, ...leadWindows.values(), ...homeWindows.values()];
   // Focus blocks already on the calendar (title contains "focus") count as focus time,
   // so they satisfy the 90-minute rule instead of competing with client time.
   const focusRe = new RegExp(cfg.focusTitlePattern || 'focus', 'i');
@@ -133,12 +153,19 @@ export async function computeSlots(p) {
     if (!cfg.travelBeforeDayStart && travelStart < dayStart) continue;
     if (travelStart < now) continue;
 
-    const next = physical.find((e) => e.start >= t);
-    const blockedHere = [...busy, ...[...leadWindows].filter(([e]) => e !== next).map(([, w]) => w)];
+    const prev = directFrom(t); // stop she drives straight from (null = from home)
+    const nextStop = physical.find((e) => e.start >= t);
+    const next = nextStop && nextStop.start - (t + dur) <= homeGap ? nextStop : null; // straight on to
+    const blockedHere = [
+      ...busy,
+      ...[...leadWindows].filter(([e]) => e !== next).map(([, w]) => w),
+      ...[...homeWindows].filter(([e]) => e !== prev).map(([, w]) => w),
+    ];
     const occupied = [travelStart, t + dur + buf];
     if (blockedHere.some((b) => overlaps(occupied, b))) continue;
 
     const newWindows = [[travelStart, t + dur]];
+    let after;
     if (next) {
       const outbound = await leadMin(p.clientAddress, next.location, next.start);
       const leaveBy = next.start - outbound.total * MIN;
@@ -146,9 +173,18 @@ export async function computeSlots(p) {
       const w = [leaveBy, next.start];
       if (busy.some((b) => overlaps(w, b))) continue; // e.g. an online call in the way
       newWindows.push(w);
+      after = { kind: 'next', start: leaveBy, end: next.start, drive: outbound.drive, title: next.title, location: next.location };
+    } else if (norm(p.clientAddress) !== norm(home)) {
+      // No stop soon after: drive home. That drive can run past 5pm,
+      // but can't overlap another (online) meeting.
+      const d = await driveMin(p.clientAddress, home, t + dur);
+      const w = [t + dur, t + dur + d * MIN];
+      if (busy.some((b) => overlaps(w, b))) continue;
+      newWindows.push(w);
+      after = { kind: 'home', start: w[0], end: w[1], drive: d };
     }
     if (!focusOk([...blockedHere, ...newWindows])) continue;
-    slots.push({ start: t, end: t + dur, travelStart, driveIn: inbound.drive, from });
+    slots.push({ start: t, end: t + dur, travelStart, driveIn: inbound.drive, from, after, prev });
   }
   return slots;
 }

@@ -10,6 +10,9 @@ export function loadConfig() {
   return {
     timeZone: env('BOOKING_TIME_ZONE', 'America/New_York'),
     homeAddress: env('BOOKING_HOME_ADDRESS', ''),
+    // Added to calendar addresses that have no city, e.g. "1200 SW 6th St".
+    defaultCity: env('BOOKING_DEFAULT_CITY', 'Gainesville, FL'),
+    saveContacts: env('BOOKING_SAVE_CONTACTS', 'true') === 'true',
     // Calendars whose events count as busy. The first one receives new bookings.
     calendarIds: env('BOOKING_CALENDAR_IDS', 'primary').split(',').map((s) => s.trim()).filter(Boolean),
     workDays: env('BOOKING_WORK_DAYS', '1,2,3,4,5').split(',').map(Number), // Mon-Fri
@@ -20,6 +23,7 @@ export function loadConfig() {
     travelBeforeDayStart: env('BOOKING_TRAVEL_BEFORE_DAY_START', 'false') === 'true',
     prepMinutes: num('BOOKING_PREP_MINUTES', 10),
     parkingMinutes: num('BOOKING_PARKING_MINUTES', 5),
+    goHomeGapMinutes: num('BOOKING_GO_HOME_GAP_MINUTES', 90), // longer gaps between stops = go home
     trafficPaddingPct: num('BOOKING_TRAFFIC_PADDING_PCT', 0),
     bufferMinutes: num('BOOKING_BUFFER_MINUTES', 0), // gap after any meeting
     focusMinutes: num('BOOKING_FOCUS_MINUTES', 90),

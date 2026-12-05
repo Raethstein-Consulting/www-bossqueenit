@@ -1,6 +1,6 @@
 // Glue: validate a request, pull the day's calendar, run the engine with real drive times.
 import { computeSlots } from './engine.mjs';
-import { listBusyEvents, driveMinutes } from './google.mjs';
+import { listBusyEvents, driveMinutes, withDefaultCity } from './google.mjs';
 import { zonedTime, addDays, localDate, weekday } from './time.mjs';
 import { missingSettings } from './config.mjs';
 
@@ -25,7 +25,7 @@ export function validate(cfg, q, now = Date.now()) {
   if (!mode || !type.modes.includes(mode)) throw new BadRequest('Pick online or in person.');
   const address = String(q.address || '').trim().slice(0, 300);
   if (mode === 'inperson' && address.length < 8) throw new BadRequest('Enter the full street address for an in-person meeting.');
-  return { date, type, mode, address: mode === 'inperson' ? address : '' };
+  return { date, type, mode, address: mode === 'inperson' ? withDefaultCity(cfg, address) : '' };
 }
 
 export async function slotsFor(cfg, v, now = Date.now()) {
@@ -38,8 +38,8 @@ export async function slotsFor(cfg, v, now = Date.now()) {
   }
   const from = +zonedTime(v.date, '00:00', cfg.timeZone);
   const to = +zonedTime(addDays(v.date, 1), '00:00', cfg.timeZone);
-  const events = await listBusyEvents(cfg, from, to);
-  return computeSlots({
+  const { events, travelBlocks } = await listBusyEvents(cfg, from, to);
+  const slots = await computeSlots({
     cfg,
     date: v.date,
     events,
@@ -49,6 +49,7 @@ export async function slotsFor(cfg, v, now = Date.now()) {
     now,
     drive: (a, b, depart) => driveMinutes(cfg, a, b, depart),
   });
+  return Object.assign(slots, { travelBlocks });
 }
 
 export const json = (status, body) =>
