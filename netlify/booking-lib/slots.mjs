@@ -59,5 +59,6 @@ export function errorResponse(err) {
   if (err.code === 'NOT_CONFIGURED') return json(503, { error: 'Online booking is being set up. Please check back soon.', missing: err.missing });
   if (err.code === 'NO_ROUTE') return json(400, { error: "We couldn't find a driving route to that address. Please check it." });
   console.error(err);
-  return json(500, { error: 'Something went wrong. Please try again or contact us directly.' });
+  // `code` is a short, secret-free hint for troubleshooting (e.g. token_invalid_grant, calendar_404_cal2).
+  return json(500, { error: 'Something went wrong. Please try again or contact us directly.', code: err.diag || 'unknown' });
 }

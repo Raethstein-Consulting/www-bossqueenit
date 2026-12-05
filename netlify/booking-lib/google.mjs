@@ -14,7 +14,12 @@ async function accessToken(g) {
       grant_type: 'refresh_token',
     }),
   });
-  if (!res.ok) throw new Error(`Google token refresh failed: ${res.status} ${await res.text()}`);
+  if (!res.ok) {
+    const body = await res.text();
+    const err = new Error(`Google token refresh failed: ${res.status} ${body}`);
+    err.diag = `token_${(body.match(/"error"\s*:\s*"([a-z_]+)"/) || [])[1] || res.status}`;
+    throw err;
+  }
   const j = await res.json();
   tokenCache = { token: j.access_token, exp: Date.now() + j.expires_in * 1000 };
   return tokenCache.token;
@@ -26,7 +31,11 @@ async function gcal(g, path, init = {}) {
     ...init,
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(init.headers || {}) },
   });
-  if (!res.ok) throw new Error(`Calendar API ${path} failed: ${res.status} ${await res.text()}`);
+  if (!res.ok) {
+    const err = new Error(`Calendar API ${path} failed: ${res.status} ${await res.text()}`);
+    err.diag = `calendar_${res.status}`;
+    throw err;
+  }
   return res.status === 204 ? null : res.json();
 }
 
@@ -49,7 +58,13 @@ export async function listBusyEvents(cfg, timeMinMs, timeMaxMs) {
         fields: 'nextPageToken,items(id,iCalUID,status,summary,location,start,end,transparency,attendees(self,responseStatus))',
       });
       if (pageToken) q.set('pageToken', pageToken);
-      const data = await gcal(cfg.google, `/calendars/${encodeURIComponent(calId)}/events?${q}`);
+      let data;
+      try {
+        data = await gcal(cfg.google, `/calendars/${encodeURIComponent(calId)}/events?${q}`);
+      } catch (err) {
+        if (err.diag) err.diag += `_cal${cfg.calendarIds.indexOf(calId) + 1}`; // which calendar, without naming it
+        throw err;
+      }
       for (const e of data.items || []) {
         if (e.status === 'cancelled' || e.transparency === 'transparent') continue;
         if (!e.start?.dateTime || !e.end?.dateTime) continue; // all-day
@@ -100,7 +115,11 @@ export async function driveMinutes(cfg, from, to, departMs) {
     },
     body: JSON.stringify(body),
   });
-  if (!res.ok) throw new Error(`Routes API failed: ${res.status} ${await res.text()}`);
+  if (!res.ok) {
+    const err = new Error(`Routes API failed: ${res.status} ${await res.text()}`);
+    err.diag = `routes_${res.status}`;
+    throw err;
+  }
   const j = await res.json();
   const dur = j.routes?.[0]?.duration; // e.g. "1234s"
   if (!dur) {
