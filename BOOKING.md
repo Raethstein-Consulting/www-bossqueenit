@@ -67,3 +67,7 @@ Saving contacts needs the People API and the Contacts permission on the refresh 
 1. Google Cloud > APIs & Services > Library: enable **People API**.
 2. Get a new refresh token with `scripts/get-google-refresh-token.sh` (it asks for Calendar and Contacts).
 3. Replace `GOOGLE_REFRESH_TOKEN` in Netlify and redeploy.
+
+## bookme.bossqueenit.com
+`_redirects` serves the booking page at the root of bookme.bossqueenit.com. bossqueenit.com's DNS is Netlify DNS,
+so adding the domain in Netlify (Domain management > Add a domain alias) creates the DNS record and HTTPS certificate.
