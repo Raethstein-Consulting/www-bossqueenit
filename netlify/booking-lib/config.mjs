@@ -45,6 +45,7 @@ export function loadConfig() {
     ),
     onlineLink: env('BOOKING_ONLINE_LINK', ''), // e.g. a Zoom room. Empty = create a Google Meet.
     ownerName: env('BOOKING_OWNER_NAME', 'Boss Queen IT'),
+    hashSalt: env('BOOKING_HASH_SALT', 'bossqueenit-booking'), // for hashing visitor IPs
     google: {
       clientId: env('GOOGLE_CLIENT_ID', ''),
       clientSecret: env('GOOGLE_CLIENT_SECRET', ''),

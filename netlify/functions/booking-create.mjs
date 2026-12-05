@@ -4,28 +4,40 @@
 // and drive home or on to the next appointment after), and saves the client to Google Contacts.
 import { randomUUID } from 'node:crypto';
 import { loadConfig } from '../booking-lib/config.mjs';
-import { validate, slotsFor, json, errorResponse, BadRequest } from '../booking-lib/slots.mjs';
+import { validate, slotsFor, json, errorResponse, clientIp } from '../booking-lib/slots.mjs';
 import { createEvent, updateEvent, deleteEvent, saveContact, TRAVEL_MARK } from '../booking-lib/google.mjs';
+import { cleanName, cleanEmail, cleanPhone, cleanNotes, cleanStart } from '../booking-lib/sanitize.mjs';
+import { defaultStore, visitorKey, checkBookingAttempt, finishBookingAttempt } from '../booking-lib/ratelimit.mjs';
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const clean = (s, n) => String(s || '').replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, n);
-
-export default async (req) => {
+export default async (req, context) => {
   if (req.method !== 'POST') return json(405, { error: 'POST only' });
   const cfg = loadConfig();
+  let limiter = null; // set once this attempt is counted against the visitor
+  let booked = false;
   try {
-    const b = await req.json();
+    const raw = await req.text();
+    if (raw.length > 10_000) return json(413, { error: 'Request too large.' });
+    let b;
+    try { b = JSON.parse(raw); } catch { return json(400, { error: 'Bad request.' }); }
     if (b.website) return json(200, { ok: true }); // honeypot: bots fill hidden fields
     const v = validate(cfg, b);
-    const name = clean(b.name, 100);
-    const email = clean(b.email, 200);
-    const phone = clean(b.phone, 40);
-    const notes = String(b.notes || '').replace(/[<>]/g, ' ').trim().slice(0, 2000);
-    if (name.length < 2) throw new BadRequest('Please enter your name.');
-    if (!EMAIL.test(email)) throw new BadRequest('Please enter a valid email.');
-    if (v.mode === 'inperson' && phone.length < 7) throw new BadRequest('Please enter a phone number for in-person meetings.');
+    const name = cleanName(b.name);
+    const email = cleanEmail(b.email);
+    const phone = cleanPhone(b.phone, v.mode === 'inperson');
+    const notes = cleanNotes(b.notes);
+    const startMs = cleanStart(b.start);
 
-    const startMs = Date.parse(b.start);
+    // Rate limit: 1 booking per 2 minutes and 5 per 24 hours for each visitor.
+    try {
+      const store = await defaultStore();
+      const key = visitorKey(clientIp(req, context), cfg.hashSalt);
+      await checkBookingAttempt(store, key);
+      limiter = { store, key };
+    } catch (err) {
+      if (err.code === 'RATE_LIMIT') throw err;
+      console.error('Rate-limit store unavailable; allowing booking', err); // fail open
+    }
+
     const slots = await slotsFor(cfg, v);
     const slot = slots.find((s) => s.start === startMs);
     if (!slot) return json(409, { error: 'That time was just taken. Please pick another.' });
@@ -87,6 +99,7 @@ export default async (req) => {
       }
     }
 
+    booked = true;
     return json(200, {
       ok: true,
       start: new Date(slot.start).toISOString(),
@@ -96,6 +109,8 @@ export default async (req) => {
     });
   } catch (err) {
     return errorResponse(err);
+  } finally {
+    if (limiter) await finishBookingAttempt(limiter.store, limiter.key, booked).catch((e) => console.error('Rate-limit update failed', e));
   }
 };
 

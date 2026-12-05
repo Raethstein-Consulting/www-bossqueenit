@@ -24,6 +24,15 @@ Page: `/book` · API: `/api/booking/availability`, `/api/booking/create` (Netlif
 
 All of these are environment variables (see `netlify/booking-lib/config.mjs`).
 
+## Protection
+- Every field is cleaned and checked on the server (the page does the same, but only the server counts).
+  Phone: digits, `+`, `-`, spaces and parentheses only. Names: letters, spaces, `. ' , -`. Meeting place: an address,
+  landmark or business name (letters, numbers, `. , # & ' ( ) / -`). Notes: up to 1,000 characters, no HTML.
+- Rate limits per visitor (by a one-way hash of their IP; raw IPs are never stored), kept in Netlify Blobs:
+  1 booking per 2 minutes, 5 bookings per 24 hours, 60 availability checks per hour. A failed attempt
+  (e.g. the time was just taken) doesn't start the 2-minute wait. If Blobs is unreachable, bookings still go through.
+- `/api/booking/health` runs read-only setup checks and returns only ok/error codes.
+
 ## Files
 | Path | What it is |
 |---|---|
@@ -32,7 +41,8 @@ All of these are environment variables (see `netlify/booking-lib/config.mjs`).
 | `netlify/functions/booking-create.mjs` | Re-checks the time, creates the calendar event and invite |
 | `netlify/booking-lib/engine.mjs` | The scheduling rules |
 | `netlify/booking-lib/google.mjs` | Google Calendar + Routes API calls |
-| `tests/engine.test.mjs` | Tests: `node --test tests/engine.test.mjs` |
+| `tests/*.test.mjs` | Tests: `npm test` |
+| `netlify/booking-lib/sanitize.mjs`, `ratelimit.mjs` | Input checks and rate limits |
 | `scripts/get-google-refresh-token.sh` | One-time Google sign-in helper (zsh + curl) |
 
 ## Netlify environment variables

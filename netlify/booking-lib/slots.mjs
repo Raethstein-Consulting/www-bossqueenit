@@ -3,6 +3,7 @@ import { computeSlots } from './engine.mjs';
 import { listBusyEvents, driveMinutes, withDefaultCity } from './google.mjs';
 import { zonedTime, addDays, localDate, weekday } from './time.mjs';
 import { missingSettings } from './config.mjs';
+import { cleanPlace, InputError } from './sanitize.mjs';
 
 export class BadRequest extends Error {}
 
@@ -23,8 +24,7 @@ export function validate(cfg, q, now = Date.now()) {
   if (!type) throw new BadRequest('Pick a meeting type.');
   const mode = q.mode === 'inperson' ? 'inperson' : q.mode === 'online' ? 'online' : null;
   if (!mode || !type.modes.includes(mode)) throw new BadRequest('Pick online or in person.');
-  const address = String(q.address || '').trim().slice(0, 300);
-  if (mode === 'inperson' && address.length < 8) throw new BadRequest('Enter the full street address for an in-person meeting.');
+  const address = mode === 'inperson' ? cleanPlace(q.address) : '';
   return { date, type, mode, address: mode === 'inperson' ? withDefaultCity(cfg, address) : '' };
 }
 
@@ -56,10 +56,14 @@ export const json = (status, body) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 
 export function errorResponse(err) {
-  if (err instanceof BadRequest) return json(400, { error: err.message });
+  if (err instanceof BadRequest || err instanceof InputError) return json(400, { error: err.message });
+  if (err.code === 'RATE_LIMIT') return json(429, { error: err.message });
   if (err.code === 'NOT_CONFIGURED') return json(503, { error: 'Online booking is being set up. Please check back soon.', missing: err.missing });
   if (err.code === 'NO_ROUTE') return json(400, { error: "We couldn't find a driving route to that address. Please check it." });
   console.error(err);
   // `code` is a short, secret-free hint for troubleshooting (e.g. token_invalid_grant, calendar_404_cal2).
   return json(500, { error: 'Something went wrong. Please try again or contact us directly.', code: err.diag || 'unknown' });
 }
+
+/** Visitor IP as Netlify reports it. */
+export const clientIp = (req, context) => context?.ip || req.headers.get('x-nf-client-connection-ip') || req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '';

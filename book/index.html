@@ -58,9 +58,9 @@
     <h2>2. Online or in person?</h2>
     <div class="choices" id="modes"></div>
     <div id="addr-wrap" hidden>
-      <label for="address">Address where we'll meet</label>
-      <input id="address" autocomplete="street-address" placeholder="Street, city, state, ZIP">
-      <p class="note">We use this to plan travel so we arrive on time.</p>
+      <label for="address">Where should we meet?</label>
+      <input id="address" maxlength="200" autocomplete="street-address" placeholder="Address, landmark, or business name">
+      <p class="note">For example: 1204 NW 10th Ave, Gainesville &middot; Santa Fe College &middot; Starbucks on Archer Rd. We use this to plan travel so we arrive on time.</p>
     </div>
   </section>
 
@@ -76,10 +76,10 @@
   <section id="s-form" hidden>
     <h2>5. Your details</h2>
     <form id="form" novalidate>
-      <label for="name">Name</label><input id="name" required autocomplete="name">
-      <label for="email">Email</label><input id="email" type="email" required autocomplete="email">
-      <label for="phone">Phone <span class="note" id="phone-hint">(optional)</span></label><input id="phone" type="tel" autocomplete="tel">
-      <label for="notes">What can we help with?</label><textarea id="notes"></textarea>
+      <label for="name">Name</label><input id="name" required maxlength="100" autocomplete="name">
+      <label for="email">Email</label><input id="email" type="email" required maxlength="254" autocomplete="email">
+      <label for="phone">Phone <span class="note" id="phone-hint">(optional)</span></label><input id="phone" type="tel" inputmode="tel" maxlength="25" autocomplete="tel" placeholder="(352) 555-0100">
+      <label for="notes">What can we help with?</label><textarea id="notes" maxlength="1000"></textarea>
       <input class="hp" id="website" tabindex="-1" autocomplete="off" aria-hidden="true">
       <button class="primary" id="submit" type="submit">Confirm booking</button>
       <p id="form-msg" class="error" role="alert"></p>
@@ -146,12 +146,14 @@ function pickMode(m) {
   show('s-date');
 }
 $('address').addEventListener('change', () => { if (state.date) pickDate(state.date); });
+// Phone: keep only digits, +, -, spaces and parentheses as the visitor types.
+$('phone').addEventListener('input', (e) => { const v = e.target.value.replace(/[^0-9+\-() ]/g, ''); if (v !== e.target.value) e.target.value = v; });
 
 async function pickDate(d) {
   state.date = d; state.start = null; show('s-form', false);
   const times = $('times'); times.innerHTML = '';
-  if (state.mode === 'inperson' && $('address').value.trim().length < 8) {
-    $('time-msg').textContent = 'Enter the meeting address above first.'; show('s-time'); $('address').focus(); return;
+  if (state.mode === 'inperson' && $('address').value.trim().length < 3) {
+    $('time-msg').textContent = 'Enter where we should meet above first.'; show('s-time'); $('address').focus(); return;
   }
   $('time-msg').textContent = 'Checking availability…'; show('s-time');
   const q = new URLSearchParams({ date: d, type: state.type.id, mode: state.mode, address: state.mode === 'inperson' ? $('address').value.trim() : '' });
