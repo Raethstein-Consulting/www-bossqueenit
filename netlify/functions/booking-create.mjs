@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { loadConfig } from '../booking-lib/config.mjs';
 import { validate, slotsFor, json, errorResponse, clientIp } from '../booking-lib/slots.mjs';
 import { createEvent, updateEvent, deleteEvent, saveContact, TRAVEL_MARK } from '../booking-lib/google.mjs';
+import { meetingTag, travelTag } from '../booking-lib/cleanup.mjs';
 import { cleanName, cleanEmail, cleanPhone, cleanNotes, cleanStart } from '../booking-lib/sanitize.mjs';
 import { defaultStore, visitorKey, checkBookingAttempt, finishBookingAttempt } from '../booking-lib/ratelimit.mjs';
 
@@ -68,6 +69,7 @@ export default async (req, context) => {
         start: { dateTime: new Date(slot.start).toISOString(), timeZone: tz },
         end: { dateTime: new Date(slot.end).toISOString(), timeZone: tz },
         attendees: [{ email, displayName: name }],
+        extendedProperties: meetingTag(),
         ...(useMeet ? { conferenceData: { createRequest: { requestId: randomUUID(), conferenceSolutionKey: { type: 'hangoutsMeet' } } } } : {}),
       },
       { sendUpdates: 'all', meet: useMeet }
@@ -76,7 +78,7 @@ export default async (req, context) => {
     const warnings = [];
     if (inPerson) {
       try {
-        await placeTravelBlocks(cfg, slot, slots.travelBlocks, name);
+        await placeTravelBlocks(cfg, slot, slots.travelBlocks, name, event.id);
       } catch (err) {
         console.error('Travel blocks failed', err);
         warnings.push('travel_blocks');
@@ -114,39 +116,43 @@ export default async (req, context) => {
   }
 };
 
-async function placeTravelBlocks(cfg, slot, travelBlocks = [], name) {
+// Every block is tagged with the meeting it belongs to, plus what it replaced, so the cleanup
+// job can undo it if the meeting is deleted or declined.
+async function placeTravelBlocks(cfg, slot, travelBlocks = [], name, meetingId) {
   const tz = cfg.timeZone;
   const iso = (ms) => ({ dateTime: new Date(ms).toISOString(), timeZone: tz });
-  const block = (summary, start, end, why) => ({
+  const block = (summary, start, end, why, tag) => ({
     summary, start: iso(start), end: iso(end), transparency: 'opaque',
     description: `${why}\n${TRAVEL_MARK}`,
+    extendedProperties: tag,
   });
+
+  // She now goes from the previous stop to this client instead of home.
+  const replacedHome = slot.prev
+    ? travelBlocks.filter((t) => t.title.startsWith('🚗 Drive home') && t.start === slot.prev.end)
+    : [];
 
   // Before: prep + drive + parking.
   await createEvent(
     cfg,
     block(`🚗 Prep + drive: ${name}`, slot.travelStart, slot.start,
-      `${cfg.prepMinutes} min prep + ${slot.driveIn} min drive from ${slot.from} + ${cfg.parkingMinutes} min parking.`),
+      `${cfg.prepMinutes} min prep + ${slot.driveIn} min drive from ${slot.from} + ${cfg.parkingMinutes} min parking.`,
+      travelTag(meetingId, { restoreHome: replacedHome[0] || null })),
     { sendUpdates: 'none' }
   );
-
-  // She now goes from the previous stop to this client instead of home.
-  if (slot.prev) {
-    for (const t of travelBlocks.filter((t) => t.title.startsWith('🚗 Drive home') && t.start === slot.prev.end)) {
-      await deleteEvent(cfg, t.calId, t.id);
-    }
-  }
+  for (const t of replacedHome) await deleteEvent(cfg, t.calId, t.id);
 
   const a = slot.after;
   if (!a) return;
   if (a.kind === 'home') {
-    await createEvent(cfg, block(`🚗 Drive home from ${name}`, a.start, a.end, `${a.drive} min drive home from ${name}'s address.`), { sendUpdates: 'none' });
+    await createEvent(cfg, block(`🚗 Drive home from ${name}`, a.start, a.end, `${a.drive} min drive home from ${name}'s address.`, travelTag(meetingId)), { sendUpdates: 'none' });
     return;
   }
   // On to the next in-person appointment: replace any travel block the page made for it earlier.
-  const body = block(`🚗 Prep + drive: ${a.title}`, a.start, a.end,
-    `${cfg.prepMinutes} min prep + ${a.drive} min drive from ${name}'s address + ${cfg.parkingMinutes} min parking.`);
   const old = travelBlocks.find((t) => t.end === a.end);
+  const body = block(`🚗 Prep + drive: ${a.title}`, a.start, a.end,
+    `${cfg.prepMinutes} min prep + ${a.drive} min drive from ${name}'s address + ${cfg.parkingMinutes} min parking.`,
+    travelTag(meetingId, { restorePrev: old || null }));
   if (old) await updateEvent(cfg, old.calId, old.id, body);
   else await createEvent(cfg, body, { sendUpdates: 'none' });
 }

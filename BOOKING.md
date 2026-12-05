@@ -33,6 +33,15 @@ All of these are environment variables (see `netlify/booking-lib/config.mjs`).
   (e.g. the time was just taken) doesn't start the 2-minute wait. If Blobs is unreachable, bookings still go through.
 - `/api/booking/health` runs read-only setup checks and returns only ok/error codes.
 
+## Cancellations
+Every 10 minutes, `booking-cleanup` looks at upcoming bookings. When Ocean deletes a booked meeting, Ocean declines it,
+or the client declines it, the meeting and its 🚗 blocks are removed, quietly (no emails). A drive block the booking
+had replaced (the previous client's drive home, or the old drive to the next appointment) is put back.
+- Bookings are tagged with hidden private event properties; ones made before this feature aren't, so clean those up by hand.
+- Netlify runs scheduled functions on the live site only, not on deploy previews. To run it at once:
+  Netlify > Logs & metrics > Functions > booking-cleanup > Run now.
+- Drive times of the other meetings that day aren't recalculated.
+
 ## Files
 | Path | What it is |
 |---|---|
@@ -43,6 +52,7 @@ All of these are environment variables (see `netlify/booking-lib/config.mjs`).
 | `netlify/booking-lib/google.mjs` | Google Calendar + Routes API calls |
 | `tests/*.test.mjs` | Tests: `npm test` |
 | `netlify/booking-lib/sanitize.mjs`, `ratelimit.mjs` | Input checks and rate limits |
+| `netlify/functions/booking-cleanup.mjs`, `booking-lib/cleanup.mjs` | Removes cancelled bookings and their drive blocks |
 | `scripts/get-google-refresh-token.sh` | One-time Google sign-in helper (zsh + curl) |
 
 ## Netlify environment variables

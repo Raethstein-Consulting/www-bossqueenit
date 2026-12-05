@@ -34,6 +34,7 @@ async function gcal(g, path, init = {}) {
   if (!res.ok) {
     const err = new Error(`Calendar API ${path} failed: ${res.status} ${await res.text()}`);
     err.diag = `calendar_${res.status}`;
+    err.status = res.status;
     throw err;
   }
   return res.status === 204 ? null : res.json();
@@ -41,6 +42,8 @@ async function gcal(g, path, init = {}) {
 
 export const TRAVEL_PREFIX = '🚗';
 export const TRAVEL_MARK = 'Added by the booking page.';
+/** Private tag on everything the page creates, so the cleanup job can find it again. */
+export const TAG = 'bookme';
 
 /** "1200 SW 6th St" -> "1200 SW 6th St, Gainesville, FL" when an address has no city. */
 export function withDefaultCity(cfg, loc) {
@@ -65,7 +68,7 @@ export async function listBusyEvents(cfg, timeMinMs, timeMaxMs) {
         singleEvents: 'true',
         orderBy: 'startTime',
         maxResults: '250',
-        fields: 'nextPageToken,items(id,iCalUID,status,summary,description,location,start,end,transparency,attendees(self,responseStatus))',
+        fields: 'nextPageToken,items(id,iCalUID,status,summary,description,location,start,end,transparency,attendees(self,responseStatus),extendedProperties)',
       });
       if (pageToken) q.set('pageToken', pageToken);
       let data;
@@ -85,7 +88,10 @@ export async function listBusyEvents(cfg, timeMinMs, timeMaxMs) {
         // 🚗 travel blocks are recalculated from real addresses, so they never count as busy.
         // Ones the booking page made are kept aside so a new booking can move or remove them.
         if (title.startsWith(TRAVEL_PREFIX)) {
-          if ((e.description || '').includes(TRAVEL_MARK)) travelBlocks.push({ id: e.id, calId, title, start, end });
+          if ((e.description || '').includes(TRAVEL_MARK)) {
+            const own = e.extendedProperties?.private || {};
+            travelBlocks.push({ id: e.id, calId, title, start, end, description: e.description, owner: own.bookmeFor || null });
+          }
           continue;
         }
         if (cfg.ignoreTitlePrefixes.some((pfx) => title.startsWith(pfx))) continue;
@@ -110,6 +116,39 @@ export async function updateEvent(cfg, calId, id, patch) {
 
 export async function deleteEvent(cfg, calId, id) {
   return gcal(cfg.google, `/calendars/${encodeURIComponent(calId)}/events/${encodeURIComponent(id)}?sendUpdates=none`, { method: 'DELETE' });
+}
+
+/** Everything the booking page made (meetings and 🚗 blocks) between two instants, on the main calendar. */
+export async function listTagged(cfg, timeMinMs, timeMaxMs) {
+  const calId = cfg.calendarIds[0];
+  const out = [];
+  let pageToken;
+  do {
+    const q = new URLSearchParams({
+      timeMin: new Date(timeMinMs).toISOString(),
+      timeMax: new Date(timeMaxMs).toISOString(),
+      singleEvents: 'true',
+      maxResults: '250',
+      privateExtendedProperty: `${TAG}=1`,
+      fields: 'nextPageToken,items(id,status,summary,description,start,end,attendees(self,organizer,responseStatus),extendedProperties)',
+    });
+    if (pageToken) q.set('pageToken', pageToken);
+    const data = await gcal(cfg.google, `/calendars/${encodeURIComponent(calId)}/events?${q}`);
+    out.push(...(data.items || []));
+    pageToken = data.nextPageToken;
+  } while (pageToken);
+  return out;
+}
+
+/** One event by id on the main calendar, or null if it is gone. Deleted events come back as status "cancelled". */
+export async function getEvent(cfg, id) {
+  const calId = cfg.calendarIds[0];
+  try {
+    return await gcal(cfg.google, `/calendars/${encodeURIComponent(calId)}/events/${encodeURIComponent(id)}?fields=id,status,attendees(self,organizer,responseStatus)`);
+  } catch (err) {
+    if (err.status === 404 || err.status === 410) return null;
+    throw err;
+  }
 }
 
 export async function createEvent(cfg, body, { sendUpdates = 'all', meet = false } = {}) {
