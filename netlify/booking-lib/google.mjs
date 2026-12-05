@@ -212,3 +212,34 @@ export async function saveContact(cfg, { name, email, phone, address, note }) {
   });
   return { action: 'created' };
 }
+
+/** Read-only checks for troubleshooting. Returns only booleans and short codes, never data. */
+export async function healthCheck(cfg) {
+  const out = {};
+  try {
+    const token = await accessToken(cfg.google);
+    out.googleSignIn = 'ok';
+    const info = await (await fetch(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`)).json();
+    const scopes = String(info.scope || '').split(' ');
+    out.calendarPermission = scopes.some((x) => x.endsWith('/calendar.events'));
+    out.contactsPermission = scopes.some((x) => x.endsWith('/contacts'));
+  } catch (err) {
+    out.googleSignIn = err.diag || 'failed';
+    return out;
+  }
+  for (const [i, calId] of cfg.calendarIds.entries()) {
+    try {
+      await gcal(cfg.google, `/calendars/${encodeURIComponent(calId)}/events?maxResults=1&fields=kind`);
+      out[`calendar${i + 1}`] = 'ok';
+    } catch (err) {
+      out[`calendar${i + 1}`] = err.diag || 'failed';
+    }
+  }
+  try {
+    await people(cfg.google, 'people:searchContacts?query=&readMask=names');
+    out.contactsApi = 'ok';
+  } catch (err) {
+    out.contactsApi = err.diag || 'failed';
+  }
+  return out;
+}
