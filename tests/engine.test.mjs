@@ -134,3 +134,11 @@ test('the drive home after a stop blocks online meetings', async () => {
   assert.ok(!s.includes('14:00'));
   assert.ok(s.includes('14:30'));
 });
+
+test('every booking function declares its URL path', async () => {
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const dir = new URL('../netlify/functions/', import.meta.url);
+  for (const f of readdirSync(dir).filter((x) => x.endsWith('.mjs'))) {
+    assert.match(readFileSync(new URL(f, dir), 'utf8'), /export const config = \{ path: '\/api\/booking\//, f);
+  }
+});

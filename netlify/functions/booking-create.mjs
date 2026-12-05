@@ -135,3 +135,5 @@ async function placeTravelBlocks(cfg, slot, travelBlocks = [], name) {
   if (old) await updateEvent(cfg, old.calId, old.id, body);
   else await createEvent(cfg, body, { sendUpdates: 'none' });
 }
+
+export const config = { path: '/api/booking/create' };

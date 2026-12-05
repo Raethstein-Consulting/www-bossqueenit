@@ -113,6 +113,7 @@ const fmtTime = (iso) => new Date(iso).toLocaleTimeString('en-US', { hour: 'nume
 const fmtLong = (iso) => new Date(iso).toLocaleString('en-US', { weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: state.tz, timeZoneName: 'short' });
 
 function resetFrom(step) {
+  $('form-msg').textContent = '';
   const order = ['s-mode', 's-date', 's-time', 's-form'];
   order.slice(order.indexOf(step)).forEach((s) => show(s, false));
   if (step === 's-date' || step === 's-mode') state.date = null;
@@ -160,7 +161,7 @@ async function pickDate(d) {
     if (!r.ok) { $('time-msg').textContent = j.error; return; }
     if (state.date !== d) return; // user clicked another day meanwhile
     $('time-msg').textContent = j.slots.length ? '' : 'No openings that day. Please try another day.';
-    j.slots.forEach((s) => times.appendChild(choice(fmtTime(s.start), null, () => { state.start = s.start; show('s-form'); $('name').focus(); })));
+    j.slots.forEach((s) => times.appendChild(choice(fmtTime(s.start), null, () => { state.start = s.start; $('form-msg').textContent = ''; show('s-form'); $('name').focus(); })));
   } catch { $('time-msg').textContent = 'Could not load times. Please try again.'; }
 }
 
@@ -173,8 +174,9 @@ $('form').addEventListener('submit', async (e) => {
     phone: $('phone').value.trim(), notes: $('notes').value.trim(), website: $('website').value,
   };
   try {
-    const r = await fetch(API + '/create', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const j = await r.json();
+    let r = await fetch(API + '/create', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    let j;
+    try { j = await r.json(); } catch { j = { error: `Booking is unavailable right now (error ${r.status}). Please try again later or contact us directly.` }; if (r.ok) r = { ok: false, status: r.status }; }
     if (!r.ok) { $('form-msg').textContent = j.error; if (r.status === 409) pickDate(state.date); return; }
     ['s-type', 's-mode', 's-date', 's-time', 's-form'].forEach((s) => show(s, false));
     const done = $('done'); done.innerHTML = '';
@@ -183,7 +185,7 @@ $('form').addEventListener('submit', async (e) => {
     done.append(h, p);
     if (j.meetLink) { const a = document.createElement('p'); a.textContent = 'Video link: ' + j.meetLink; done.append(a); }
     show('s-done');
-  } catch { $('form-msg').textContent = 'Something went wrong. Please try again.'; }
+  } catch { $('form-msg').textContent = 'Could not reach the booking service. Check your connection and try again.'; }
   finally { $('submit').disabled = false; }
 });
 
