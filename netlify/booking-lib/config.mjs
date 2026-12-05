@@ -1,7 +1,9 @@
 // All settings come from Netlify environment variables, with sensible defaults.
 // Change them in Netlify: Site configuration > Environment variables.
 
-const env = (k, d) => (process.env[k] !== undefined && process.env[k] !== '' ? process.env[k] : d);
+// Trim spaces and stray quotes that sneak in when values are pasted into Netlify.
+const clean = (v) => (v === undefined ? '' : String(v).trim().replace(/^["']|["']$/g, '').trim());
+const env = (k, d) => (clean(process.env[k]) !== '' ? clean(process.env[k]) : d);
 const num = (k, d) => Number(env(k, d));
 
 export function loadConfig() {
@@ -51,6 +53,6 @@ export function loadConfig() {
 /** Names (never values) of required settings that are missing. */
 export function missingSettings() {
   return ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GOOGLE_REFRESH_TOKEN', 'GOOGLE_MAPS_SERVER_KEY', 'BOOKING_HOME_ADDRESS'].filter(
-    (k) => !process.env[k]
+    (k) => !clean(process.env[k])
   );
 }
