@@ -282,3 +282,34 @@ export async function healthCheck(cfg) {
   }
   return out;
 }
+
+// ---------- Calendar sync helpers ----------
+
+/** Every event between two instants on one calendar (recurring events expanded). */
+export async function listEvents(cfg, calId, timeMinMs, timeMaxMs, fields, extra = {}) {
+  const out = [];
+  let pageToken;
+  do {
+    const q = new URLSearchParams({
+      timeMin: new Date(timeMinMs).toISOString(),
+      timeMax: new Date(timeMaxMs).toISOString(),
+      singleEvents: 'true',
+      maxResults: '250',
+      fields: `nextPageToken,items(${fields})`,
+      ...extra,
+    });
+    if (pageToken) q.set('pageToken', pageToken);
+    const data = await gcal(cfg.google, `/calendars/${encodeURIComponent(calId)}/events?${q}`);
+    out.push(...(data.items || []));
+    pageToken = data.nextPageToken;
+  } while (pageToken);
+  return out;
+}
+
+/** Adds an event to a calendar without emailing anyone. */
+export async function insertEvent(cfg, calId, body) {
+  return gcal(cfg.google, `/calendars/${encodeURIComponent(calId)}/events?sendUpdates=none`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}

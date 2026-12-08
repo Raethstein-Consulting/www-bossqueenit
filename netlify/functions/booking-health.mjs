@@ -3,6 +3,7 @@ import { loadConfig, missingSettings } from '../booking-lib/config.mjs';
 import { healthCheck } from '../booking-lib/google.mjs';
 import { json } from '../booking-lib/slots.mjs';
 import { defaultStore } from '../booking-lib/ratelimit.mjs';
+import { syncHealth } from '../booking-lib/sync-sources.mjs';
 
 async function rateLimitStore() {
   try {
@@ -18,7 +19,9 @@ async function rateLimitStore() {
 export default async () => {
   const missing = missingSettings();
   if (missing.length) return json(503, { missing });
-  return json(200, { ...(await healthCheck(loadConfig())), rateLimitStore: await rateLimitStore() });
+  const cfg = loadConfig();
+  const sync = cfg.sync.googleCalendars.length || cfg.sync.icsFeeds.length ? await syncHealth(cfg) : {};
+  return json(200, { ...(await healthCheck(cfg)), rateLimitStore: await rateLimitStore(), ...sync });
 };
 
 export const config = { path: '/api/booking/health' };
