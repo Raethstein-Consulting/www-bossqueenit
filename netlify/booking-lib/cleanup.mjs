@@ -1,8 +1,8 @@
 // Cleans up after cancelled bookings. A booking counts as cancelled when Ocean deletes the
 // meeting, Ocean declines it, or the client declines it. Its 🚗 travel blocks are then removed,
 // and any block the booking replaced (the previous stop's drive home, or the old drive to the
-// next stop) is put back. Runs on a schedule (see netlify/functions/booking-cleanup.mjs).
-import { TAG, TRAVEL_MARK, listTagged, getEvent, deleteEvent, updateEvent, createEvent } from './google.mjs';
+// next stop) is put back. Tasks it moved go back to their old time if that time is still free. Runs on a schedule (see netlify/functions/booking-cleanup.mjs).
+import { TAG, TRAVEL_MARK, listBusyEvents, listTagged, getEvent, deleteEvent, updateEvent, createEvent } from './google.mjs';
 
 const DAY = 86_400_000;
 
@@ -17,6 +17,12 @@ export function travelTag(ownerId, { restoreHome, restorePrev } = {}) {
   if (restorePrev !== undefined) p.bookmeRestorePrev = restorePrev ? snapshot(restorePrev) : '';
   return { private: p };
 }
+
+/** On a task the booking moved: which booking, and where the task was. */
+export function movedTag(ownerId, m) {
+  return { private: { [TAG]: '1', bookmeKind: 'moved', bookmeFor: ownerId || '', bookmeMovedFrom: JSON.stringify({ a: m.start, b: m.end }) } };
+}
+const UNTAG = { private: { [TAG]: '', bookmeKind: '', bookmeFor: '', bookmeMovedFrom: '' } };
 
 /** A travel block's state, small enough for one tag value. */
 export function snapshot(b) {
@@ -38,7 +44,8 @@ export function isDeclined(ev) {
 }
 
 /**
- * api: { listTagged(minMs, maxMs), getEvent(id), deleteEvent(id), updateEvent(id, patch), createEvent(body) }
+ * api: { listTagged(minMs, maxMs), getEvent(id), deleteEvent(id), updateEvent(id, patch), createEvent(body),
+ *        isFree(startMs, endMs, ignoreId) }
  * Returns a summary of what it did (counts only, no client data).
  */
 export async function runCleanup(cfg, api, now = Date.now()) {
@@ -46,17 +53,19 @@ export async function runCleanup(cfg, api, now = Date.now()) {
   const items = await api.listTagged(now, now + (cfg.horizonDays + 2) * DAY);
   const meetings = new Map();
   const blocks = [];
+  const moved = [];
   for (const e of items) {
     if (e.status === 'cancelled') continue;
     const kind = e.extendedProperties?.private?.bookmeKind;
     if (kind === 'meeting') meetings.set(e.id, e);
     else if (kind === 'travel') blocks.push(e);
+    else if (kind === 'moved') moved.push(e);
   }
 
   // Which bookings are cancelled, and how.
   const dead = new Map(); // meeting id -> 'declined' | 'deleted'
   for (const m of meetings.values()) if (isDeclined(m)) dead.set(m.id, 'declined');
-  const owners = new Set(blocks.map((b) => b.extendedProperties.private.bookmeFor).filter(Boolean));
+  const owners = new Set([...blocks, ...moved].map((b) => b.extendedProperties.private.bookmeFor).filter(Boolean));
   for (const id of owners) {
     if (meetings.has(id)) continue; // still listed and not declined (or already marked)
     const m = await api.getEvent(id);
@@ -75,7 +84,7 @@ export async function runCleanup(cfg, api, now = Date.now()) {
   });
   const alive = (ownerId) => ownerId && !dead.has(ownerId);
 
-  const done = { meetingsRemoved: 0, blocksRemoved: 0, blocksRestored: 0 };
+  const done = { meetingsRemoved: 0, blocksRemoved: 0, blocksRestored: 0, tasksMovedBack: 0 };
   for (const [id, how] of dead) {
     if (how === 'declined') {
       await api.deleteEvent(id);
@@ -97,6 +106,17 @@ export async function runCleanup(cfg, api, now = Date.now()) {
         done.blocksRestored++;
       }
     }
+    // Tasks it pushed aside: back to where they were, if that time is in the future and still free.
+    for (const t of moved.filter((x) => x.extendedProperties.private.bookmeFor === id)) {
+      const from = parse(t.extendedProperties.private.bookmeMovedFrom);
+      const back = from && from.a > now && (await api.isFree(from.a, from.b, t.id));
+      await api.updateEvent(t.id, {
+        ...(back ? { start: iso(from.a), end: iso(from.b) } : {}),
+        description: (t.description || '').replace(/\n?Moved by the booking page[^\n]*/g, '').trim(),
+        extendedProperties: UNTAG,
+      });
+      if (back) done.tasksMovedBack++;
+    }
   }
   return done;
 }
@@ -113,5 +133,9 @@ export function calendarApi(cfg) {
     }),
     updateEvent: (id, patch) => updateEvent(cfg, cal, id, patch),
     createEvent: (body) => createEvent(cfg, body, { sendUpdates: 'none' }),
+    isFree: async (a, b, ignoreId) => {
+      const { events } = await listBusyEvents(cfg, a, b);
+      return !events.some((e) => e.id !== ignoreId && e.start < b && a < e.end);
+    },
   };
 }

@@ -29,6 +29,12 @@ export function loadConfig() {
     focusMinutes: num('BOOKING_FOCUS_MINUTES', 90),
     focusWindowEnd: env('BOOKING_FOCUS_WINDOW_END', '12:00'),
     focusTitlePattern: env('BOOKING_FOCUS_TITLE_PATTERN', 'focus'), // calendar events that count as focus time
+    // Task/habit blocks a booking may move to another time the same day (matched in the event description).
+    movableMark: env('BOOKING_MOVABLE_MARK', 'Habit block placed by AI Wing Woman'),
+    // Tasks placed first when moving (matched in title or description).
+    requiredPattern: env('BOOKING_REQUIRED_PATTERN', 'Required|Apply to 10 jobs'),
+    taskDayStart: env('BOOKING_TASK_DAY_START', '08:30'), // moved tasks stay inside these hours
+    taskDayEnd: env('BOOKING_TASK_DAY_END', '17:30'),
     slotStepMinutes: num('BOOKING_SLOT_STEP_MINUTES', 15),
     minNoticeHours: num('BOOKING_MIN_NOTICE_HOURS', 12),
     horizonDays: num('BOOKING_HORIZON_DAYS', 30),

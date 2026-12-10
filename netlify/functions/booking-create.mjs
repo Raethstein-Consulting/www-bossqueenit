@@ -7,6 +7,7 @@ import { loadConfig } from '../booking-lib/config.mjs';
 import { validate, slotsFor, json, errorResponse, clientIp } from '../booking-lib/slots.mjs';
 import { createEvent, updateEvent, deleteEvent, saveContact, TRAVEL_MARK } from '../booking-lib/google.mjs';
 import { meetingTag, travelTag } from '../booking-lib/cleanup.mjs';
+import { movedTask } from '../booking-lib/tasks.mjs';
 import { cleanName, cleanEmail, cleanPhone, cleanNotes, cleanStart } from '../booking-lib/sanitize.mjs';
 import { defaultStore, visitorKey, checkBookingAttempt, finishBookingAttempt } from '../booking-lib/ratelimit.mjs';
 
@@ -76,6 +77,15 @@ export default async (req, context) => {
     );
 
     const warnings = [];
+    // Tasks/habits this booking lands on move to their new times the same day.
+    for (const m of slot.moves || []) {
+      try {
+        await updateEvent(cfg, m.calId, m.id, movedTask(cfg, m, name, event.id));
+      } catch (err) {
+        console.error('Moving a task failed', err);
+        if (!warnings.includes('task_moves')) warnings.push('task_moves');
+      }
+    }
     if (inPerson) {
       try {
         await placeTravelBlocks(cfg, slot, slots.travelBlocks, name, event.id);
