@@ -19,6 +19,10 @@ Page: `/book` · API: `/api/booking/availability`, `/api/booking/create` (Netlif
 - Events whose location is a Zoom/Teams/Meet link or "phone" are treated as online; anything else in Location is treated as an address.
 - 12 hours minimum notice, 30 days ahead.
 - In-person bookings add 🚗 blocks on Ocean's calendar: "Prep + drive" before the meeting, and "Drive home" or "Prep + drive: next appointment" after it. Earlier 🚗 blocks the page made are moved or removed when a new booking changes the route. 🚗 events never count as busy; the page recalculates travel from addresses.
+- Task/habit blocks (description contains "Habit block placed by AI Wing Woman") don't stop a booking. If a booking or its
+  travel lands on one, the task moves to the nearest open time the same day, between 8:30 and 5:30, without breaking the
+  90-minute focus block. A time is only offered when every task it pushes out still fits that day. Required tasks
+  ("Required" or "Apply to 10 jobs") get first pick. Focus blocks never move. The moved task's notes say where it was and why.
 - The client's name, email, phone, address and notes go in the meeting notes.
 - Each client is saved to Google Contacts (or an existing contact with that email is updated), with the meeting details at the top of the contact's notes. If Contacts fails, the booking still goes through.
 
@@ -37,6 +41,7 @@ All of these are environment variables (see `netlify/booking-lib/config.mjs`).
 Every 10 minutes, `booking-cleanup` looks at upcoming bookings. When Ocean deletes a booked meeting, Ocean declines it,
 or the client declines it, the meeting and its 🚗 blocks are removed, quietly (no emails). A drive block the booking
 had replaced (the previous client's drive home, or the old drive to the next appointment) is put back.
+Tasks the booking moved go back to their old time if it is still in the future and free; otherwise they stay where they are.
 - Bookings are tagged with hidden private event properties; ones made before this feature aren't, so clean those up by hand.
 - Netlify runs scheduled functions on the live site only, not on deploy previews. To run it at once:
   Netlify > Logs & metrics > Functions > booking-cleanup > Run now.
