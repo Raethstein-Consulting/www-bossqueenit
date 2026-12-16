@@ -14,6 +14,10 @@
 //    existing in-person event.
 //  - A booking can't destroy the 90-minute focus block before noon. If the day already
 //    has no such block, a booking can't make the longest morning gap any shorter.
+//  - Task/habit blocks (events marked movable) don't stop a booking. If a booking, or its
+//    travel, lands on one, the task moves to the nearest open time the same day, inside
+//    the task hours. A time is only offered if every task it pushes out still fits that day.
+//    Required tasks are placed first. Focus blocks never move.
 
 import { zonedTime, weekday, MIN } from './time.mjs';
 
@@ -50,7 +54,7 @@ export function longestGap(blocked, from, to) {
  * @param {object} p
  * @param {object} p.cfg            loadConfig() result
  * @param {string} p.date           'YYYY-MM-DD' (local to cfg.timeZone)
- * @param {Array}  p.events         [{start, end, location, title}] (ms timestamps), busy events only
+ * @param {Array}  p.events         [{start, end, location, title, id?, movable?, required?}] (ms timestamps), busy events only
  * @param {'online'|'inperson'} p.mode
  * @param {number} p.durationMin
  * @param {string} [p.clientAddress] required for in person
@@ -72,9 +76,16 @@ export async function computeSlots(p) {
   const buf = cfg.bufferMinutes * MIN;
   const home = cfg.homeAddress;
 
-  const events = [...p.events].sort((a, b) => a.start - b.start);
+  const focusRe = new RegExp(cfg.focusTitlePattern || 'focus', 'i');
+  const all = [...p.events].sort((a, b) => a.start - b.start);
+  // Tasks can be moved to make room; everything else is fixed. Focus blocks never move.
+  const tasks = all.filter((e) => e.movable && !focusRe.test(e.title || '') && !isPhysical(e.location));
+  const events = all.filter((e) => !tasks.includes(e));
   const busy = events.map((e) => [e.start, e.end + buf]);
+  const taskIvs = tasks.map((e) => [e.start, e.end]);
   const physical = events.filter((e) => isPhysical(e.location));
+  const taskDayStart = +zonedTime(date, cfg.taskDayStart || cfg.dayStart, tz);
+  const taskDayEnd = +zonedTime(date, cfg.taskDayEnd || '17:30', tz);
 
   // Drive-time lookups, cached per (from, to, 30-minute departure bucket).
   const cache = new Map();
@@ -124,14 +135,37 @@ export async function computeSlots(p) {
   const allBlocked = [...busy, ...leadWindows.values(), ...homeWindows.values()];
   // Focus blocks already on the calendar (title contains "focus") count as focus time,
   // so they satisfy the 90-minute rule instead of competing with client time.
-  const focusRe = new RegExp(cfg.focusTitlePattern || 'focus', 'i');
   const isFocusIv = (iv) => events.some((e) => focusRe.test(e.title || '') && e.start === iv[0] && e.end + buf === iv[1]);
   const focusGap = (blocked) => longestGap(blocked.filter((iv) => !isFocusIv(iv)), dayStart, focusEnd);
-  const focusBefore = focusGap(allBlocked);
+  const focusBefore = focusGap([...allBlocked, ...taskIvs]);
   const focusOk = (blocked) => {
     const after = focusGap(blocked);
     return after >= cfg.focusMinutes || after >= focusBefore;
   };
+
+  // Re-place the tasks a booking pushes out. `blocked` is everything else that day once the
+  // booking is in (including its travel). Returns the moves, or null if a task won't fit.
+  const SNAP = 5 * MIN;
+  const firstFree = Math.ceil(Math.max(taskDayStart, now) / SNAP) * SNAP;
+  function replan(blocked, occupied) {
+    const hit = tasks.filter((e) => occupied.some((w) => overlaps([e.start, e.end], w)));
+    const kept = tasks.filter((e) => !hit.includes(e)).map((e) => [e.start, e.end]);
+    if (!hit.length) return { moves: [], taskBlocks: kept };
+    const taken = [...blocked, ...kept];
+    const order = [...hit].sort((a, b) => (b.required ? 1 : 0) - (a.required ? 1 : 0) || a.start - b.start);
+    const moves = [];
+    for (const e of order) {
+      const len = e.end - e.start;
+      const options = [];
+      for (let s = firstFree; s + len <= taskDayEnd; s += SNAP) options.push(s);
+      options.sort((a, b) => Math.abs(a - e.start) - Math.abs(b - e.start) || a - b);
+      const at = options.find((s) => !taken.some((b) => overlaps([s, s + len], b)) && focusOk([...taken, [s, s + len]]));
+      if (at === undefined) return null;
+      taken.push([at, at + len]);
+      moves.push({ id: e.id, calId: e.calId, title: e.title, start: e.start, end: e.end, newStart: at, newEnd: at + len, required: !!e.required, description: e.description || '' });
+    }
+    return { moves, taskBlocks: taken.slice(blocked.length) };
+  }
 
   const earliest = Math.max(dayStart, now + cfg.minNoticeHours * 60 * MIN);
   let t = dayStart + Math.ceil(Math.max(0, earliest - dayStart) / step) * step;
@@ -141,8 +175,10 @@ export async function computeSlots(p) {
     if (mode === 'online') {
       const iv = [t, t + dur + buf];
       if (allBlocked.some((b) => overlaps(iv, b))) continue;
-      if (!focusOk([...allBlocked, [t, t + dur]])) continue;
-      slots.push({ start: t, end: t + dur });
+      const plan = replan([...allBlocked, [t, t + dur]], [iv]);
+      if (!plan) continue;
+      if (!focusOk([...allBlocked, ...plan.taskBlocks, [t, t + dur]])) continue;
+      slots.push({ start: t, end: t + dur, moves: plan.moves });
       continue;
     }
 
@@ -183,8 +219,10 @@ export async function computeSlots(p) {
       newWindows.push(w);
       after = { kind: 'home', start: w[0], end: w[1], drive: d };
     }
-    if (!focusOk([...blockedHere, ...newWindows])) continue;
-    slots.push({ start: t, end: t + dur, travelStart, driveIn: inbound.drive, from, after, prev });
+    const plan = replan([...blockedHere, ...newWindows, [t, t + dur + buf]], [occupied, ...newWindows]);
+    if (!plan) continue;
+    if (!focusOk([...blockedHere, ...newWindows, ...plan.taskBlocks])) continue;
+    slots.push({ start: t, end: t + dur, travelStart, driveIn: inbound.drive, from, after, prev, moves: plan.moves });
   }
   return slots;
 }
