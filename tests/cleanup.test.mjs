@@ -34,7 +34,7 @@ test('nothing happens while the booking stands', async () => {
   const api = fakeCalendar([meeting('m1'), travel('t1', 'm1'), travel('t2', 'm1')]);
   const done = await runCleanup(cfg, api, NOW);
   assert.deepEqual(api.log, []);
-  assert.deepEqual(done, { meetingsRemoved: 0, blocksRemoved: 0, blocksRestored: 0 });
+  assert.deepEqual(done, { meetingsRemoved: 0, blocksRemoved: 0, blocksRestored: 0, tasksMovedBack: 0 });
 });
 
 test('client declines: meeting and its drive blocks are removed', async () => {
@@ -62,7 +62,7 @@ test('Ocean deletes the meeting: blocks go, the previous stop gets its drive hom
   const back = api.cal.get('new1');
   assert.equal(back.summary, '🚗 Drive home from Ann');
   assert.equal(back.extendedProperties.private.bookmeFor, 'm0');
-  assert.deepEqual(done, { meetingsRemoved: 0, blocksRemoved: 2, blocksRestored: 1 });
+  assert.deepEqual(done, { meetingsRemoved: 0, blocksRemoved: 2, blocksRestored: 1, tasksMovedBack: 0 });
 });
 
 test('deleted meeting that had re-routed the drive to the next stop: old drive is put back', async () => {

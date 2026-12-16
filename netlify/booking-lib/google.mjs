@@ -99,7 +99,10 @@ export async function listBusyEvents(cfg, timeMinMs, timeMaxMs) {
         const prev = seen.get(key);
         // Keep the copy that has a location, if only one does.
         const location = withDefaultCity(cfg, e.location || null);
-        if (!prev || (!prev.location && location)) seen.set(key, { start, end, location, title });
+        const desc = e.description || '';
+        const movable = !!cfg.movableMark && desc.includes(cfg.movableMark);
+        const required = movable && !!cfg.requiredPattern && new RegExp(cfg.requiredPattern, 'i').test(`${title}\n${desc}`);
+        if (!prev || (!prev.location && location)) seen.set(key, { start, end, location, title, id: e.id, calId, movable, required, description: desc });
       }
       pageToken = data.nextPageToken;
     } while (pageToken);
