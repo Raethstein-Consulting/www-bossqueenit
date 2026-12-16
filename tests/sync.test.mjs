@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runSync, copyDescription, SYNC_MARK } from '../netlify/booking-lib/sync.mjs';
-import { fromGoogle } from '../netlify/booking-lib/sync-sources.mjs';
+import { fromGoogle, listGoogleSource } from '../netlify/booking-lib/sync-sources.mjs';
+import { parseGoogleCalendars } from '../netlify/booking-lib/config.mjs';
 
 const NOW = Date.parse('2026-12-08T12:00:00Z');
 const H = 3_600_000;
@@ -145,4 +146,39 @@ test('Google events: join link, declined, working-location entries', () => {
   assert.equal(g.declined, true);
   assert.equal(g.attendees.length, 1, 'rooms are left out');
   assert.equal(fromGoogle({ id: 'w', eventType: 'workingLocation', start: { date: '2026-12-09' }, end: { date: '2026-12-10' } }).cancelled, true);
+});
+
+const httpErr = (status) => Object.assign(new Error(`HTTP ${status}`), { status, diag: `calendar_${status}` });
+
+test('Google source shared as free/busy only: busy blocks with no details', async () => {
+  const deps = {
+    listEvents: async () => { throw httpErr(404); },
+    freeBusy: async (_c, ids) => ({ [ids[0]]: { busy: [{ start: '2026-12-17T14:00:00Z', end: '2026-12-17T15:30:00Z' }] } }),
+  };
+  const out = await listGoogleSource(cfg(), 'ocean@amcrawfordinc.com', 'AMCrawford', 0, 1, deps);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].summary, 'Busy (AMCrawford)');
+  assert.equal(out[0].endMs - out[0].startMs, 90 * 60_000);
+  assert.equal(out[0].busy, true);
+  const t = fakeTarget();
+  await runSync(cfg(), api(t, [{ label: 'ocean@amcrawfordinc.com', list: async () => out }]), NOW);
+  const copy = [...t.cal.values()][0];
+  assert.match(copy.description, /^Synced by AI Wing Woman from ocean@amcrawfordinc.com\./);
+});
+
+test('Google source not shared at all: clear error code, nothing removed', async () => {
+  const deps = {
+    listEvents: async () => { throw httpErr(404); },
+    freeBusy: async (_c, ids) => ({ [ids[0]]: { errors: [{ reason: 'notFound' }], busy: [] } }),
+  };
+  await assert.rejects(listGoogleSource(cfg(), 'x@y.com', 'x', 0, 1, deps), (e) => e.diag === 'google_not_shared');
+  const other = { listEvents: async () => { throw httpErr(500); }, freeBusy: async () => ({}) };
+  await assert.rejects(listGoogleSource(cfg(), 'x@y.com', 'x', 0, 1, other), (e) => e.diag === 'google_500');
+});
+
+test('Google calendar setting with optional labels', () => {
+  assert.deepEqual(parseGoogleCalendars('AMCrawford=ocean@amcrawfordinc.com, other@x.com'), {
+    googleCalendars: ['ocean@amcrawfordinc.com', 'other@x.com'],
+    googleLabels: { 'ocean@amcrawfordinc.com': 'AMCrawford' },
+  });
 });

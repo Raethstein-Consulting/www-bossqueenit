@@ -27,6 +27,10 @@ the booking calendar, the booking page won't offer those times, and in-person ad
 **A Google calendar shared with ocean@bossqueenit.com** (best: includes guests and replies). In that calendar's
 settings: Share with specific people > add ocean@bossqueenit.com > *See all event details*. Then add its id
 (usually the email address) to `SYNC_GOOGLE_CALENDARS`. The existing Google sign-in already has read access.
+If the client's company only allows sharing free/busy outside the company (Google's default), share with
+*See only free/busy* instead: each busy stretch then becomes a **Busy (label)** block with no details. Put a label in
+front of the id to name those blocks: `AMCrawford=ocean@amcrawfordinc.com`. Upgrading the share to full details later
+replaces the busy blocks with full copies on the next run.
 
 **An .ics link** (Outlook "Publish a calendar" with *Can view all details*, or Google's "Secret address in iCal
 format"). Add it to `SYNC_ICS_FEEDS` as `Label=link`. The label is what the copy's note says it came from.
@@ -35,7 +39,7 @@ Outlook links may leave out the guest list. Treat these links like passwords: on
 ## Netlify environment variables
 | Name | Example | Required |
 |---|---|---|
-| `SYNC_GOOGLE_CALENDARS` | `ocean@amcrawfordinc.com` (comma-separated) | one source needed |
+| `SYNC_GOOGLE_CALENDARS` | `AMCrawford=ocean@amcrawfordinc.com` (comma-separated, label optional) | one source needed |
 | `SYNC_ICS_FEEDS` | `Gainesville Pride=https://outlook.office365.com/owa/calendar/.../calendar.ics` (comma-separated) | one source needed |
 | `SYNC_ENABLED` | `true` to write; anything else = dry run | no (default off) |
 | `SYNC_TARGET_CALENDAR` | defaults to the first of `BOOKING_CALENDAR_IDS` | no |
@@ -44,7 +48,7 @@ Outlook links may leave out the guest list. Treat these links like passwords: on
 | `SYNC_MAX_WRITES_PER_RUN` | `40` | no |
 
 After changing them: Deploys > Trigger deploy. `/api/booking/health` then also shows `syncEnabled` and
-`syncSource1`, `syncSource2`, ... (`ok`, or a code such as `google_404` = calendar not shared with this account,
+`syncSource1`, `syncSource2`, ... (`ok`, or a code such as `google_not_shared` = calendar not shared with this account,
 `feed_404` = link no longer valid). Netlify runs scheduled functions on the live site only, not on deploy previews.
 
 ## Turning it off

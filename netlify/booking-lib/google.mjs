@@ -316,3 +316,16 @@ export async function insertEvent(cfg, calId, body) {
     body: JSON.stringify(body),
   });
 }
+
+/** Busy times on calendars Ocean can see only as free/busy. Returns { [calId]: { busy: [{start,end}], errors? } }. */
+export async function freeBusy(cfg, calIds, timeMinMs, timeMaxMs) {
+  const data = await gcal(cfg.google, '/freeBusy', {
+    method: 'POST',
+    body: JSON.stringify({
+      timeMin: new Date(timeMinMs).toISOString(),
+      timeMax: new Date(timeMaxMs).toISOString(),
+      items: calIds.map((id) => ({ id })),
+    }),
+  });
+  return data.calendars || {};
+}

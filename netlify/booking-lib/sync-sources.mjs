@@ -1,6 +1,6 @@
 // Where the calendar sync reads from and writes to: Google Calendar API for calendars shared
 // with Ocean's account, plain HTTPS for .ics feeds. Shapes everything for runSync (sync.mjs).
-import { listEvents, insertEvent, updateEvent, deleteEvent } from './google.mjs';
+import { listEvents, insertEvent, updateEvent, deleteEvent, freeBusy } from './google.mjs';
 import { eventsInRange } from './ics.mjs';
 
 const GOOGLE_FIELDS =
@@ -33,6 +33,50 @@ export function fromGoogle(e) {
     cancelled: e.status === 'cancelled' || ['workingLocation', 'birthday'].includes(e.eventType),
     declined: self?.responseStatus === 'declined',
   };
+}
+
+/**
+ * Busy blocks for a calendar shared as "See only free/busy": no titles or details are available,
+ * so each busy stretch becomes a "Busy (label)" copy.
+ */
+export function fromFreeBusy(calId, label, busy) {
+  return busy.map((b) => ({
+    key: `busy|${b.start}|${b.end}`,
+    uid: '',
+    summary: `Busy (${label})`,
+    description: `Only free/busy is shared from ${calId}, so details aren't available.`,
+    location: '',
+    links: [],
+    organizer: null,
+    attendees: [],
+    startMs: Date.parse(b.start),
+    endMs: Date.parse(b.end),
+    allDay: false,
+    startDate: null,
+    endDate: null,
+    busy: true,
+    cancelled: false,
+    declined: false,
+  }));
+}
+
+/** Events from a shared Google calendar; falls back to free/busy when details aren't shared. */
+export async function listGoogleSource(cfg, calId, label, a, b, deps = { listEvents, freeBusy }) {
+  try {
+    return (await deps.listEvents(cfg, calId, a, b, GOOGLE_FIELDS)).map(fromGoogle);
+  } catch (err) {
+    if (err.status !== 403 && err.status !== 404) {
+      err.diag = `google_${err.status || 'failed'}`;
+      throw err;
+    }
+  }
+  const cal = (await deps.freeBusy(cfg, [calId], a, b))[calId];
+  if (!cal || cal.errors?.length) {
+    const err = new Error('Calendar not shared with this account');
+    err.diag = 'google_not_shared';
+    throw err;
+  }
+  return fromFreeBusy(calId, label, cal.busy || []);
 }
 
 /** .ics occurrence -> normalized event for runSync. */
@@ -90,14 +134,7 @@ export function syncApi(cfg) {
   const sources = [
     ...s.googleCalendars.map((calId) => ({
       label: calId,
-      list: async (a, b) => {
-        try {
-          return (await listEvents(cfg, calId, a, b, GOOGLE_FIELDS)).map(fromGoogle);
-        } catch (err) {
-          if (err.diag) err.diag = `google_${err.status || 'failed'}`;
-          throw err;
-        }
-      },
+      list: (a, b) => listGoogleSource(cfg, calId, s.googleLabels[calId] || calId, a, b),
     })),
     ...s.icsFeeds.map((f) => ({
       label: f.label,

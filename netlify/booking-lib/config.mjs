@@ -23,6 +23,20 @@ export function parseFeeds(v) {
   return out;
 }
 
+/** "AMCrawford=ocean@amcrawfordinc.com, other@x.com" -> { googleCalendars: [ids], googleLabels: { id: label } }. */
+export function parseGoogleCalendars(v) {
+  const googleCalendars = [];
+  const googleLabels = {};
+  for (const part of v.split(',').map((x) => x.trim()).filter(Boolean)) {
+    const eq = part.lastIndexOf('=');
+    const id = (eq >= 0 ? part.slice(eq + 1) : part).trim();
+    if (!id) continue;
+    googleCalendars.push(id);
+    if (eq > 0) googleLabels[id] = part.slice(0, eq).trim();
+  }
+  return { googleCalendars, googleLabels };
+}
+
 export function loadConfig() {
   const cfg = {
     timeZone: env('BOOKING_TIME_ZONE', 'America/New_York'),
@@ -72,7 +86,8 @@ export function loadConfig() {
     // Calendar sync: copies events from other calendars into the target calendar.
     sync: {
       // Google calendars shared with this account ("See all event details"), comma-separated ids.
-      googleCalendars: env('SYNC_GOOGLE_CALENDARS', '').split(',').map((s) => s.trim()).filter(Boolean),
+      // Optional "Label=" in front of an id names it in "Busy (Label)" blocks, e.g. "AMCrawford=ocean@amcrawfordinc.com".
+      ...parseGoogleCalendars(env('SYNC_GOOGLE_CALENDARS', '')),
       // .ics feeds: "Label=https://..." entries separated by commas or new lines (label optional).
       icsFeeds: parseFeeds(env('SYNC_ICS_FEEDS', '')),
       target: env('SYNC_TARGET_CALENDAR', ''),
