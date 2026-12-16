@@ -59,6 +59,7 @@ Tasks the booking moved go back to their old time if it is still in the future a
 | `netlify/booking-lib/sanitize.mjs`, `ratelimit.mjs` | Input checks and rate limits |
 | `netlify/functions/booking-cleanup.mjs`, `booking-lib/cleanup.mjs` | Removes cancelled bookings and their drive blocks |
 | `scripts/get-google-refresh-token.sh` | One-time Google sign-in helper (zsh + curl) |
+| `netlify/functions/calendar-sync.mjs` and `booking-lib/sync*.mjs`, `ics.mjs` | Copies other calendars into this one: see `CALENDAR-SYNC.md` |
 
 ## Netlify environment variables
 | Name | Example | Required |

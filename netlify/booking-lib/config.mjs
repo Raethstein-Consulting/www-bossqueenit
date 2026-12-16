@@ -6,8 +6,39 @@ const clean = (v) => (v === undefined ? '' : String(v).trim().replace(/^["']|["'
 const env = (k, d) => (clean(process.env[k]) !== '' ? clean(process.env[k]) : d);
 const num = (k, d) => Number(env(k, d));
 
+/** "Gainesville Pride=https://..., https://..." -> [{ label, url }]. */
+export function parseFeeds(v) {
+  const out = [];
+  const re = /(?:([^=,\n]+?)\s*=\s*)?((?:https?|webcal):\/\/[^\s,]+)/gi;
+  let m;
+  while ((m = re.exec(v))) {
+    let label = (m[1] || '').trim();
+    if (!label) {
+      let host = 'calendar';
+      try { host = new URL(m[2].replace(/^webcal:/i, 'https:')).hostname; } catch {}
+      label = `calendar feed ${out.length + 1} (${host})`;
+    }
+    out.push({ label, url: m[2] });
+  }
+  return out;
+}
+
+/** "AMCrawford=ocean@amcrawfordinc.com, other@x.com" -> { googleCalendars: [ids], googleLabels: { id: label } }. */
+export function parseGoogleCalendars(v) {
+  const googleCalendars = [];
+  const googleLabels = {};
+  for (const part of v.split(',').map((x) => x.trim()).filter(Boolean)) {
+    const eq = part.lastIndexOf('=');
+    const id = (eq >= 0 ? part.slice(eq + 1) : part).trim();
+    if (!id) continue;
+    googleCalendars.push(id);
+    if (eq > 0) googleLabels[id] = part.slice(0, eq).trim();
+  }
+  return { googleCalendars, googleLabels };
+}
+
 export function loadConfig() {
-  return {
+  const cfg = {
     timeZone: env('BOOKING_TIME_ZONE', 'America/New_York'),
     homeAddress: env('BOOKING_HOME_ADDRESS', ''),
     // Added to calendar addresses that have no city, e.g. "1200 SW 6th St".
@@ -52,6 +83,19 @@ export function loadConfig() {
     onlineLink: env('BOOKING_ONLINE_LINK', ''), // e.g. a Zoom room. Empty = create a Google Meet.
     ownerName: env('BOOKING_OWNER_NAME', 'Boss Queen IT'),
     hashSalt: env('BOOKING_HASH_SALT', 'bossqueenit-booking'), // for hashing visitor IPs
+    // Calendar sync: copies events from other calendars into the target calendar.
+    sync: {
+      // Google calendars shared with this account ("See all event details"), comma-separated ids.
+      // Optional "Label=" in front of an id names it in "Busy (Label)" blocks, e.g. "AMCrawford=ocean@amcrawfordinc.com".
+      ...parseGoogleCalendars(env('SYNC_GOOGLE_CALENDARS', '')),
+      // .ics feeds: "Label=https://..." entries separated by commas or new lines (label optional).
+      icsFeeds: parseFeeds(env('SYNC_ICS_FEEDS', '')),
+      target: env('SYNC_TARGET_CALENDAR', ''),
+      enabled: env('SYNC_ENABLED', 'false') === 'true', // false = only count what it would do
+      daysAhead: num('SYNC_DAYS_AHEAD', 60),
+      visibility: env('SYNC_VISIBILITY', 'private'), // private: people who see your calendar see "busy" only
+      maxWritesPerRun: num('SYNC_MAX_WRITES_PER_RUN', 40),
+    },
     google: {
       clientId: env('GOOGLE_CLIENT_ID', ''),
       clientSecret: env('GOOGLE_CLIENT_SECRET', ''),
@@ -59,6 +103,8 @@ export function loadConfig() {
       mapsKey: env('GOOGLE_MAPS_SERVER_KEY', ''),
     },
   };
+  if (!cfg.sync.target) cfg.sync.target = cfg.calendarIds[0];
+  return cfg;
 }
 
 /** Names (never values) of required settings that are missing. */
