@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<!-- Rummy scorekeeper, page version 2.0. Raise PAGE_VERSION with every change. -->
+<html class="viewer"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Rummy">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#f6f4fa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#15121f" media="(prefers-color-scheme: dark)">
+<link rel="apple-touch-icon" href="/rummy/apple-touch-icon.png">
+<title>Rummy</title>
+<style>
+:root{--bg:#f6f4fa;--card:#fff;--ink:#1e1830;--mut:#6d6685;--line:#e4dff0;--acc:#5b3fa6}
+@media(prefers-color-scheme:dark){:root{--bg:#15121f;--card:#211c31;--ink:#f1eefa;--mut:#a59ebd;--line:#352e4c;--acc:#9d82ea}}
+[hidden]{display:none!important}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px -apple-system,system-ui,sans-serif;padding:14px;max-width:480px;margin:auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px;text-align:center}
+.name{font-size:13px;font-weight:600;color:var(--mut);overflow-wrap:anywhere}.total{font-size:48px;font-weight:700;font-variant-numeric:tabular-nums}
+.lead .total{color:var(--acc)}h2{font-size:13px;color:var(--mut);margin:0 0 8px;text-transform:uppercase;letter-spacing:.05em}
+input{width:100%;font-size:32px;text-align:center;padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+button{font:inherit;border:0;border-radius:12px;padding:10px;background:var(--line);color:var(--ink)}
+.sign{width:100%;margin-top:6px}.save{width:100%;margin-top:12px;background:var(--acc);color:#fff;font-size:19px;font-weight:700;padding:15px}
+button:disabled{opacity:.5}table{width:100%;border-collapse:collapse;text-align:center;font-variant-numeric:tabular-nums}
+td,th{padding:8px 4px;border-bottom:1px solid var(--line)}th{font-size:12px;color:var(--mut)}
+#msg{min-height:20px;text-align:center;color:var(--mut);font-size:14px}.win{text-align:center;font-weight:700;border-color:var(--acc)}
+select,.text{width:100%;font-size:17px;padding:11px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.grid{display:grid;grid-template-columns:repeat(var(--cols,2),minmax(0,1fr));gap:10px;text-align:center}
+.wide{width:100%;margin-top:8px}.scroll{overflow-x:auto}.grid{align-items:end}.grid .name{font-size:11.5px}.grid .total{font-size:40px}
+/* keep content clear of the iPhone status bar and home indicator */
+body{padding:calc(14px + env(safe-area-inset-top)) 14px calc(14px + env(safe-area-inset-bottom))}
+body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top);background:var(--bg);z-index:10}
+.link{display:block;margin:4px auto 0;background:none;color:var(--mut);text-decoration:underline}
+.viewer .edit{display:none!important}
+html:not(.viewer) .view{display:none!important}
+</style></head><body>
+<div id="signin" class="card" hidden>
+  <h2>Sign in</h2>
+  <input class="text" id="email" type="email" autocomplete="email" autocapitalize="off" placeholder="Your email address">
+  <button class="save" id="send">Email me a code</button>
+  <button class="link" id="back">Back to the scores</button>
+  <div id="codeBox" hidden>
+    <input class="text" id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6-digit code" style="margin-top:12px">
+    <button class="save" id="check">Sign in</button>
+  </div>
+  <div id="authMsg" style="text-align:center;color:var(--mut);margin-top:8px"></div>
+</div>
+<div id="app">
+<div class="card"><select id="pick" aria-label="Table"></select>
+  <div id="newBox" hidden><input class="text" id="names" placeholder="Names, separated by commas" autocapitalize="words" style="margin-top:8px">
+  <button class="wide" id="create">Create table</button></div></div>
+<div id="banner" class="card win" hidden></div>
+<div class="card"><h2 id="title">Loading…</h2><div class="grid" id="totals"></div></div>
+<div class="card edit"><h2 id="formTitle">This round</h2>
+  <div class="grid" id="inputs"></div>
+  <button class="save" id="save" disabled>Save round</button>
+  <div class="two" id="editBar" hidden style="margin-top:8px"><button id="cancel">Cancel</button><button id="del">Delete round</button></div>
+  <button class="wide" id="fresh" hidden>Start a new game</button>
+  <div id="msg"></div>
+</div>
+<div class="card scroll"><h2>Rounds<span class="edit"> (tap one to fix it)</span></h2><table id="rounds"></table></div>
+<div class="card scroll"><h2 id="statTitle">Record</h2><table id="stats"></table></div>
+<div class="card scroll"><h2>Last 10 games</h2><table id="recent"></table></div>
+<div id="viewMsg" class="view" style="text-align:center;color:var(--mut)"></div>
+<button class="link view" id="in">Sign in to edit</button>
+<button class="link edit" id="out">Sign out</button>
+</div>
+<div id="ver" style="text-align:center;color:var(--mut);font-size:12px;margin-top:8px"></div>
+<script>
+// Paste your web app address (it ends in /exec) between the quotes.
+var API = 'https://script.google.com/macros/s/AKfycbwjE_zpVJtZ8xcDgaxOOtczraj_fNXfLACuwd6IUAF3qJ4f4PxR1YaMRZXub1tpZj1kWg/exec';
+var S, editing = null, pendingKey = null, fresh = false, busy = false, shown = '';
+var $ = function (id) { return document.getElementById(id); };
+function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+function row(cells, tag, attr) { return '<tr ' + (attr || '') + '>' + cells.map(function (c) { return '<' + (tag || 'td') + '>' + esc(c) + '</' + (tag || 'td') + '>'; }).join('') + '</tr>'; }
+function label(n) { return n === 'Rounds' ? 'Ocean & River' : n; }
+function remember(v) { try { localStorage.setItem('table', v); } catch (e) {} }
+function recall() { try { return localStorage.getItem('table') || 'Rounds'; } catch (e) { return 'Rounds'; } }
+function buildInputs(p) {
+  $('inputs').innerHTML = p.map(function (n, i) {
+    return '<div><div class="name">' + esc(n) + '</div><input id="s' + i + '" inputmode="numeric" autocomplete="off"><button class="sign" data-i="' + i + '">+ / −</button></div>';
+  }).join('');
+}
+function render(s) {
+  if (s.table !== shown) { shown = s.table; buildInputs(s.players); reset(); remember(s.table); }
+  S = s; var c = s.current, p = s.players, top = Math.max.apply(null, c.totals);
+  document.body.style.setProperty('--cols', p.length === 2 || p.length === 4 ? 2 : 3);
+  $('pick').innerHTML = s.names.map(function (n) { return '<option value="' + esc(n) + '"' + (n === s.table ? ' selected' : '') + '>' + esc(label(n)) + '</option>'; }).join('') + (canEdit() ? '<option value="+">+ New table…</option>' : '');
+  $('newBox').hidden = true;
+  $('title').textContent = 'Game ' + c.id + ' · first to ' + s.target;
+  $('totals').innerHTML = c.totals.map(function (v, i) {
+    return '<div class="' + (c.rounds.length && v === top ? 'lead' : '') + '"><div class="name">' + esc(p[i]) + '</div><div class="total">' + v + '</div></div>';
+  }).join('');
+  var d = s.lastDone;
+  $('banner').hidden = !(d && !c.rounds.length);
+  if (d) $('banner').textContent = '🏆 ' + p[d.winner] + ' won game ' + d.id + ' with ' + d.totals[d.winner] + '. Game ' + c.id + ' is ready.';
+  $('rounds').innerHTML = row(['#'].concat(p), 'th') + c.rounds.map(function (r, i) { return row([i + 1].concat(r.scores.map(function (v) { return v === '' ? '–' : v; })), 'td', 'data-k="' + esc(r.key) + '"'); }).reverse().join('');
+  if (canEdit() && d && !c.rounds.length) $('rounds').innerHTML += '<tr id="undoWin"><td colspan="' + (p.length + 1) + '">Fix the winning round of game ' + d.id + '</td></tr>';
+  $('fresh').hidden = !c.rounds.length || !!editing;
+  $('statTitle').textContent = 'Record · ' + s.completed + ' finished games' + (s.streak.n ? ' · ' + s.streak.name + ' has won ' + s.streak.n + ' in a row' : '');
+  $('stats').innerHTML = row([''].concat(p), 'th') + [['Wins', 'wins'], ['Win %', 'rate'], ['Average', 'avg'], ['Best', 'best']].map(function (k) { return row([k[0]].concat(s.stats.map(function (x) { return x[k[1]]; }))); }).join('');
+  $('recent').innerHTML = row(['Game'].concat(p), 'th') + s.recent.map(function (g) { return row([g.id + (g.winner < 0 ? ' (unfinished)' : '')].concat(g.totals)); }).join('');
+}
+function lock(on) { busy = on; ['save', 'del', 'fresh', 'pick', 'create'].forEach(function (i) { $(i).disabled = on; }); }
+function reset() {
+  editing = null; pendingKey = null; fresh = false;
+  document.querySelectorAll('#inputs input').forEach(function (el) { el.value = ''; });
+  $('editBar').hidden = true; $('formTitle').textContent = 'This round'; $('save').textContent = 'Save round'; $('fresh').textContent = 'Start a new game';
+}
+function store(k, v) { try { if (v === undefined) return localStorage.getItem(k) || ''; localStorage.setItem(k, v); } catch (e) {} return ''; }
+var PAGE_VERSION = '2.0', scriptVersion = '';
+var token = store('token');
+function showVersion() { $('ver').textContent = 'Page ' + PAGE_VERSION + (scriptVersion ? ' · Script ' + scriptVersion : ''); }
+function canEdit() { return !document.documentElement.classList.contains('viewer'); }
+function setEditor(on) {
+  document.documentElement.classList.toggle('viewer', !on);
+  if (!on && token) { token = ''; store('token', ''); }
+}
+// A plain-text POST keeps the browser from sending a preflight that Apps Script can't answer.
+function api(action, args) {
+  return fetch(API, { method: 'POST', body: JSON.stringify({ action: action, args: args, token: token }) })
+    .then(function (r) { return r.json(); }, function () { throw new Error('No connection. Your numbers are still here, so try again.'); })
+    .then(function (o) {
+      scriptVersion = o.version || 'older than 2.0'; showVersion();
+      if (o.signedOut) showSignIn();
+      if (action === 'getState' && !o.error) setEditor(o.canEdit);
+      if (o.error) throw new Error(o.error);
+      return o.result;
+    });
+}
+function call(fn, args, done, note) {
+  lock(true); $('msg').textContent = $('viewMsg').textContent = note || 'Saving…';
+  api(fn, args).then(function (s) { lock(false); $('msg').textContent = $('viewMsg').textContent = ''; done(s); })
+    .catch(function (e) { lock(false); if (S) $('pick').value = S.table; $('msg').textContent = $('viewMsg').textContent = 'That did not work: ' + e.message; });
+}
+function showSignIn() { setEditor(false); $('app').hidden = true; $('signin').hidden = false; }
+function showApp() { $('signin').hidden = true; $('app').hidden = false; load(recall()); }
+function authStep(action, args, done) {
+  $('send').disabled = $('check').disabled = true; $('authMsg').textContent = 'One moment…';
+  api(action, args).then(done).catch(function (e) { $('authMsg').textContent = e.message; })
+    .then(function () { $('send').disabled = $('check').disabled = false; });
+}
+$('send').onclick = function () {
+  authStep('requestCode', [$('email').value], function () {
+    $('codeBox').hidden = false; $('authMsg').textContent = 'If that address is approved, a code is on its way.';
+  });
+};
+$('check').onclick = function () {
+  authStep('verify', [$('email').value, $('code').value], function (t) {
+    token = t; store('token', t); $('code').value = ''; $('codeBox').hidden = true; $('authMsg').textContent = ''; showApp();
+  });
+};
+$('in').onclick = showSignIn;
+$('back').onclick = showApp;
+$('out').onclick = function () { api('signOut', []).catch(function () {}).then(function () { setEditor(false); showApp(); }); };
+function values() {
+  return S.players.map(function (n, i) { var t = $('s' + i).value.trim(); return t === '' ? '' : /^-?\d+$/.test(t) ? Number(t) : null; });
+}
+$('save').onclick = function () {
+  var v = values(), filled = v.filter(function (x) { return x !== ''; });
+  if (v.indexOf(null) >= 0 || (v.length === 2 ? filled.length < 2 : filled.length < 2)) { $('msg').textContent = v.length === 2 ? 'Enter a whole number for both players (0 is fine).' : 'Enter whole numbers. Leave blank only for someone sitting out.'; return; }
+  if (filled.some(function (x) { return x % 5; }) && !confirm('One score is not a multiple of 5. Save anyway?')) return;
+  if (editing) call('editRound', [S.table, editing, v], function (s) { reset(); render(s); $('msg').textContent = 'Fixed.'; });
+  else {
+    pendingKey = pendingKey || Date.now() + '-' + Math.random().toString(36).slice(2);
+    call('addRound', [S.table, v, pendingKey, fresh], function (s) { reset(); render(s); $('msg').textContent = 'Saved to your Google Sheet.'; });
+  }
+};
+$('inputs').onclick = function (e) {
+  if (!e.target.classList.contains('sign')) return;
+  var el = $('s' + e.target.dataset.i); el.value = el.value.charAt(0) === '-' ? el.value.slice(1) : '-' + el.value;
+};
+$('fresh').onclick = function () {
+  fresh = !fresh;
+  $('formTitle').textContent = fresh ? 'Round 1 of a new game' : 'This round';
+  $('fresh').textContent = fresh ? 'Cancel new game' : 'Start a new game';
+};
+function edit(r, text) {
+  reset(); editing = r.key;
+  r.scores.forEach(function (v, i) { $('s' + i).value = v; });
+  $('editBar').hidden = false; $('fresh').hidden = true; $('formTitle').textContent = text; $('save').textContent = 'Save fix'; window.scrollTo(0, 0);
+}
+$('rounds').onclick = function (e) {
+  var tr = e.target.closest('tr'); if (!tr || busy) return;
+  if (tr.id === 'undoWin') {
+    var id = S.lastDone.id;
+    call('lastRoundOf', [S.table, id], function (r) { if (r) edit(r, 'Fix game ' + id + ', last round'); }, 'Loading…');
+    return;
+  }
+  var i = S.current.rounds.findIndex(function (r) { return r.key === tr.dataset.k; });
+  if (i >= 0) edit(S.current.rounds[i], 'Fix round ' + (i + 1));
+};
+$('cancel').onclick = function () { reset(); render(S); $('msg').textContent = ''; };
+$('del').onclick = function () { if (confirm('Delete this round?')) call('deleteRound', [S.table, editing], function (s) { reset(); render(s); $('msg').textContent = 'Deleted.'; }); };
+$('pick').onchange = function () {
+  if (this.value === '+') { $('newBox').hidden = false; $('names').focus(); return; }
+  call('getState', [this.value], render, 'Loading…');
+};
+$('create').onclick = function () {
+  call('createTable', [$('names').value.split(',')], function (s) { $('names').value = ''; render(s); }, 'Creating…');
+};
+function load(t) { call('getState', [t], render, 'Loading…'); }
+// Refresh when the phone wakes up, unless a score is half typed.
+document.addEventListener('visibilitychange', function () {
+  var typed = Array.prototype.some.call(document.querySelectorAll('#inputs input'), function (el) { return el.value; });
+  if (!document.hidden && S && !$('app').hidden && !busy && !editing && !fresh && !typed) load(S.table);
+});
+// Viewers get fresh scores every minute while the page is open.
+setInterval(function () { if (!canEdit() && !document.hidden && S && !busy && !$('app').hidden) load(S.table); }, 60000);
+showVersion();
+load(recall());
+</script></body></html>
