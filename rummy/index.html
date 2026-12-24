@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Rummy scorekeeper, page version 2.0. Raise VERSION with every change. -->
+<!-- Rummy scorekeeper, page version 2.0. Raise PAGE_VERSION with every change. -->
 <html class="viewer"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
@@ -109,9 +109,9 @@ function reset() {
   $('editBar').hidden = true; $('formTitle').textContent = 'This round'; $('save').textContent = 'Save round'; $('fresh').textContent = 'Start a new game';
 }
 function store(k, v) { try { if (v === undefined) return localStorage.getItem(k) || ''; localStorage.setItem(k, v); } catch (e) {} return ''; }
-var VERSION = '2.0', scriptVersion = '';
+var PAGE_VERSION = '2.0', scriptVersion = '';
 var token = store('token');
-function showVersion() { $('ver').textContent = 'Page ' + VERSION + (scriptVersion ? ' · Script ' + scriptVersion : ''); }
+function showVersion() { $('ver').textContent = 'Page ' + PAGE_VERSION + (scriptVersion ? ' · Script ' + scriptVersion : ''); }
 function canEdit() { return !document.documentElement.classList.contains('viewer'); }
 function setEditor(on) {
   document.documentElement.classList.toggle('viewer', !on);
