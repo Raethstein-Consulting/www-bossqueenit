@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="utf-8">
+<html class="viewer"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
@@ -31,34 +31,39 @@ select,.text{width:100%;font-size:17px;padding:11px;border-radius:12px;border:1p
 body{padding:calc(14px + env(safe-area-inset-top)) 14px calc(14px + env(safe-area-inset-bottom))}
 body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top);background:var(--bg);z-index:10}
 .link{display:block;margin:4px auto 0;background:none;color:var(--mut);text-decoration:underline}
+.viewer .edit{display:none!important}
+html:not(.viewer) .view{display:none!important}
 </style></head><body>
 <div id="signin" class="card" hidden>
   <h2>Sign in</h2>
   <input class="text" id="email" type="email" autocomplete="email" autocapitalize="off" placeholder="Your email address">
   <button class="save" id="send">Email me a code</button>
+  <button class="link" id="back">Back to the scores</button>
   <div id="codeBox" hidden>
     <input class="text" id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6-digit code" style="margin-top:12px">
     <button class="save" id="check">Sign in</button>
   </div>
   <div id="authMsg" style="text-align:center;color:var(--mut);margin-top:8px"></div>
 </div>
-<div id="app" hidden>
+<div id="app">
 <div class="card"><select id="pick" aria-label="Table"></select>
   <div id="newBox" hidden><input class="text" id="names" placeholder="Names, separated by commas" autocapitalize="words" style="margin-top:8px">
   <button class="wide" id="create">Create table</button></div></div>
 <div id="banner" class="card win" hidden></div>
 <div class="card"><h2 id="title">Loading…</h2><div class="grid" id="totals"></div></div>
-<div class="card"><h2 id="formTitle">This round</h2>
+<div class="card edit"><h2 id="formTitle">This round</h2>
   <div class="grid" id="inputs"></div>
   <button class="save" id="save" disabled>Save round</button>
   <div class="two" id="editBar" hidden style="margin-top:8px"><button id="cancel">Cancel</button><button id="del">Delete round</button></div>
   <button class="wide" id="fresh" hidden>Start a new game</button>
   <div id="msg"></div>
 </div>
-<div class="card scroll"><h2>Rounds (tap one to fix it)</h2><table id="rounds"></table></div>
+<div class="card scroll"><h2>Rounds<span class="edit"> (tap one to fix it)</span></h2><table id="rounds"></table></div>
 <div class="card scroll"><h2 id="statTitle">Record</h2><table id="stats"></table></div>
 <div class="card scroll"><h2>Last 10 games</h2><table id="recent"></table></div>
-<button class="link" id="out">Sign out</button>
+<div id="viewMsg" class="view" style="text-align:center;color:var(--mut)"></div>
+<button class="link view" id="in">Sign in to edit</button>
+<button class="link edit" id="out">Sign out</button>
 </div>
 <script>
 // Paste your web app address (it ends in /exec) between the quotes.
@@ -79,7 +84,7 @@ function render(s) {
   if (s.table !== shown) { shown = s.table; buildInputs(s.players); reset(); remember(s.table); }
   S = s; var c = s.current, p = s.players, top = Math.max.apply(null, c.totals);
   document.body.style.setProperty('--cols', p.length === 2 || p.length === 4 ? 2 : 3);
-  $('pick').innerHTML = s.names.map(function (n) { return '<option value="' + esc(n) + '"' + (n === s.table ? ' selected' : '') + '>' + esc(label(n)) + '</option>'; }).join('') + '<option value="+">+ New table…</option>';
+  $('pick').innerHTML = s.names.map(function (n) { return '<option value="' + esc(n) + '"' + (n === s.table ? ' selected' : '') + '>' + esc(label(n)) + '</option>'; }).join('') + (canEdit() ? '<option value="+">+ New table…</option>' : '');
   $('newBox').hidden = true;
   $('title').textContent = 'Game ' + c.id + ' · first to ' + s.target;
   $('totals').innerHTML = c.totals.map(function (v, i) {
@@ -89,7 +94,7 @@ function render(s) {
   $('banner').hidden = !(d && !c.rounds.length);
   if (d) $('banner').textContent = '🏆 ' + p[d.winner] + ' won game ' + d.id + ' with ' + d.totals[d.winner] + '. Game ' + c.id + ' is ready.';
   $('rounds').innerHTML = row(['#'].concat(p), 'th') + c.rounds.map(function (r, i) { return row([i + 1].concat(r.scores.map(function (v) { return v === '' ? '–' : v; })), 'td', 'data-k="' + esc(r.key) + '"'); }).reverse().join('');
-  if (d && !c.rounds.length) $('rounds').innerHTML += '<tr id="undoWin"><td colspan="' + (p.length + 1) + '">Fix the winning round of game ' + d.id + '</td></tr>';
+  if (canEdit() && d && !c.rounds.length) $('rounds').innerHTML += '<tr id="undoWin"><td colspan="' + (p.length + 1) + '">Fix the winning round of game ' + d.id + '</td></tr>';
   $('fresh').hidden = !c.rounds.length || !!editing;
   $('statTitle').textContent = 'Record · ' + s.completed + ' finished games' + (s.streak.n ? ' · ' + s.streak.name + ' has won ' + s.streak.n + ' in a row' : '');
   $('stats').innerHTML = row([''].concat(p), 'th') + [['Wins', 'wins'], ['Win %', 'rate'], ['Average', 'avg'], ['Best', 'best']].map(function (k) { return row([k[0]].concat(s.stats.map(function (x) { return x[k[1]]; }))); }).join('');
@@ -103,22 +108,28 @@ function reset() {
 }
 function store(k, v) { try { if (v === undefined) return localStorage.getItem(k) || ''; localStorage.setItem(k, v); } catch (e) {} return ''; }
 var token = store('token');
+function canEdit() { return !document.documentElement.classList.contains('viewer'); }
+function setEditor(on) {
+  document.documentElement.classList.toggle('viewer', !on);
+  if (!on && token) { token = ''; store('token', ''); }
+}
 // A plain-text POST keeps the browser from sending a preflight that Apps Script can't answer.
 function api(action, args) {
   return fetch(API, { method: 'POST', body: JSON.stringify({ action: action, args: args, token: token }) })
     .then(function (r) { return r.json(); }, function () { throw new Error('No connection. Your numbers are still here, so try again.'); })
     .then(function (o) {
       if (o.signedOut) showSignIn();
+      if (action === 'getState' && !o.error) setEditor(o.canEdit);
       if (o.error) throw new Error(o.error);
       return o.result;
     });
 }
 function call(fn, args, done, note) {
-  lock(true); $('msg').textContent = note || 'Saving…';
-  api(fn, args).then(function (s) { lock(false); $('msg').textContent = ''; done(s); })
-    .catch(function (e) { lock(false); if (S) $('pick').value = S.table; $('msg').textContent = 'That did not work: ' + e.message; });
+  lock(true); $('msg').textContent = $('viewMsg').textContent = note || 'Saving…';
+  api(fn, args).then(function (s) { lock(false); $('msg').textContent = $('viewMsg').textContent = ''; done(s); })
+    .catch(function (e) { lock(false); if (S) $('pick').value = S.table; $('msg').textContent = $('viewMsg').textContent = 'That did not work: ' + e.message; });
 }
-function showSignIn() { token = ''; store('token', ''); $('app').hidden = true; $('signin').hidden = false; }
+function showSignIn() { setEditor(false); $('app').hidden = true; $('signin').hidden = false; }
 function showApp() { $('signin').hidden = true; $('app').hidden = false; load(recall()); }
 function authStep(action, args, done) {
   $('send').disabled = $('check').disabled = true; $('authMsg').textContent = 'One moment…';
@@ -135,7 +146,9 @@ $('check').onclick = function () {
     token = t; store('token', t); $('code').value = ''; $('codeBox').hidden = true; $('authMsg').textContent = ''; showApp();
   });
 };
-$('out').onclick = function () { api('signOut', []).catch(function () {}).then(showSignIn); };
+$('in').onclick = showSignIn;
+$('back').onclick = showApp;
+$('out').onclick = function () { api('signOut', []).catch(function () {}).then(function () { setEditor(false); showApp(); }); };
 function values() {
   return S.players.map(function (n, i) { var t = $('s' + i).value.trim(); return t === '' ? '' : /^-?\d+$/.test(t) ? Number(t) : null; });
 }
@@ -186,7 +199,9 @@ function load(t) { call('getState', [t], render, 'Loading…'); }
 // Refresh when the phone wakes up, unless a score is half typed.
 document.addEventListener('visibilitychange', function () {
   var typed = Array.prototype.some.call(document.querySelectorAll('#inputs input'), function (el) { return el.value; });
-  if (!document.hidden && token && S && !busy && !editing && !fresh && !typed) load(S.table);
+  if (!document.hidden && S && !$('app').hidden && !busy && !editing && !fresh && !typed) load(S.table);
 });
-if (token) showApp(); else showSignIn();
+// Viewers get fresh scores every minute while the page is open.
+setInterval(function () { if (!canEdit() && !document.hidden && S && !busy && !$('app').hidden) load(S.table); }, 60000);
+load(recall());
 </script></body></html>
