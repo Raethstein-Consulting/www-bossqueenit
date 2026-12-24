@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Rummy scorekeeper, page version 2.0. Raise VERSION with every change. -->
 <html class="viewer"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
@@ -65,6 +66,7 @@ html:not(.viewer) .view{display:none!important}
 <button class="link view" id="in">Sign in to edit</button>
 <button class="link edit" id="out">Sign out</button>
 </div>
+<div id="ver" style="text-align:center;color:var(--mut);font-size:12px;margin-top:8px"></div>
 <script>
 // Paste your web app address (it ends in /exec) between the quotes.
 var API = 'PASTE_WEB_APP_URL_HERE';
@@ -107,7 +109,9 @@ function reset() {
   $('editBar').hidden = true; $('formTitle').textContent = 'This round'; $('save').textContent = 'Save round'; $('fresh').textContent = 'Start a new game';
 }
 function store(k, v) { try { if (v === undefined) return localStorage.getItem(k) || ''; localStorage.setItem(k, v); } catch (e) {} return ''; }
+var VERSION = '2.0', scriptVersion = '';
 var token = store('token');
+function showVersion() { $('ver').textContent = 'Page ' + VERSION + (scriptVersion ? ' · Script ' + scriptVersion : ''); }
 function canEdit() { return !document.documentElement.classList.contains('viewer'); }
 function setEditor(on) {
   document.documentElement.classList.toggle('viewer', !on);
@@ -118,6 +122,7 @@ function api(action, args) {
   return fetch(API, { method: 'POST', body: JSON.stringify({ action: action, args: args, token: token }) })
     .then(function (r) { return r.json(); }, function () { throw new Error('No connection. Your numbers are still here, so try again.'); })
     .then(function (o) {
+      scriptVersion = o.version || 'older than 2.0'; showVersion();
       if (o.signedOut) showSignIn();
       if (action === 'getState' && !o.error) setEditor(o.canEdit);
       if (o.error) throw new Error(o.error);
@@ -203,5 +208,6 @@ document.addEventListener('visibilitychange', function () {
 });
 // Viewers get fresh scores every minute while the page is open.
 setInterval(function () { if (!canEdit() && !document.hidden && S && !busy && !$('app').hidden) load(S.table); }, 60000);
+showVersion();
 load(recall());
 </script></body></html>
