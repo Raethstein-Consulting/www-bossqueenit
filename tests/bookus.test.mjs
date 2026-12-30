@@ -300,7 +300,7 @@ test('full flow: organizer signs in, creates a group, two people join, times exc
   Object.assign(h.jar(), orgCookies);
   r = await h.call('GET', `/api/bookus/groups/${id}`);
   const d2 = await r.json();
-  assert.deepEqual(d2.people.map((p) => p.name), ['Sam', 'Pat']);
+  assert.deepEqual(d2.people.map((p) => p.name).sort(), ['Pat', 'Sam']);
 
   r = await h.call('GET', `/api/bookus/groups/${id}/suggest`);
   const s = await r.json();

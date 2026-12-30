@@ -20,4 +20,4 @@ export default async (req) => {
   return api(req);
 };
 
-export const config = { path: ['/api/bookus', '/api/bookus/*'] };
+export const config = { path: '/api/bookus/*' };
