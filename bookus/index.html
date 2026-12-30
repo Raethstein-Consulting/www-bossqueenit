@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Book Us | Find a time that works for everyone</title>
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600&family=Roboto:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/bookus/bookus.css">
+</head>
+<body>
+<header class="top">
+  <a href="/"><img src="/Logo_pic.png" alt="Boss Queen IT home"></a>
+  <div class="who hidden" id="who"><span id="who-name"></span><br><button class="link" id="signout" type="button">Sign out</button></div>
+</header>
+<main>
+  <div id="banner" class="banner hidden" role="status"></div>
+
+  <!-- Signed out -->
+  <section id="v-signin" class="hidden">
+    <h1>Book Us <span class="tag">Preview</span></h1>
+    <p class="sub">Find a time that works for you and a group. Everyone shares only when they're busy, never what their meetings are.</p>
+    <div class="card">
+      <ol class="steps">
+        <li>Set the rules: how long, which days, what hours, which dates.</li>
+        <li>Send the invite link. Each person connects their calendar in one click (or pastes an Outlook link).</li>
+        <li>Book Us suggests the times when everyone is free.</li>
+      </ol>
+      <a class="btn primary" href="/api/bookus/auth/google?as=organizer">Sign in with Google</a>
+      <p class="note">Book Us asks Google for your name, email and free/busy times only. It cannot see event titles, locations or guests, and it never changes your calendar.</p>
+    </div>
+  </section>
+
+  <!-- Group list -->
+  <section id="v-list" class="hidden">
+    <h1>Book Us <span class="tag">Preview</span></h1>
+    <p class="sub">Your meeting groups. Open one to see who has joined and get suggested times.</p>
+    <div id="cal-warn" class="banner warn hidden">Your own calendar isn't connected, so your busy times aren't included. <a href="/api/bookus/auth/google?as=organizer">Sign in again</a> and leave the calendar box ticked.</div>
+    <div class="actions" style="margin:0 0 16px"><a class="btn primary" href="#/new">+ New meeting</a></div>
+    <div id="groups"></div>
+  </section>
+
+  <!-- Create / edit -->
+  <section id="v-form" class="hidden">
+    <p><a href="#/">&larr; All meetings</a></p>
+    <h1 id="form-title">New meeting</h1>
+    <form id="form" class="card" novalidate>
+      <label for="f-title">Meeting name</label>
+      <input id="f-title" maxlength="100" placeholder="e.g. Golden Rule kickoff" required>
+
+      <div id="ai-box" class="ai hidden">
+        <label for="f-ai">Or just describe it</label>
+        <div class="copybox">
+          <input id="f-ai" maxlength="500" placeholder="e.g. 90 minutes, weekday afternoons, the week of Jan 11">
+          <button type="button" id="ai-go">Fill in for me</button>
+        </div>
+        <p class="note" id="ai-msg">Claude fills in the settings below. Check them before you save.</p>
+      </div>
+
+      <div class="row">
+        <div>
+          <label for="f-dur">Length</label>
+          <select id="f-dur">
+            <option value="15">15 min</option><option value="30">30 min</option><option value="45">45 min</option>
+            <option value="60" selected>1 hour</option><option value="90">1.5 hours</option><option value="120">2 hours</option>
+            <option value="180">3 hours</option><option value="240">4 hours</option>
+          </select>
+        </div>
+        <div><label for="f-from">From</label><input id="f-from" type="date"></div>
+        <div><label for="f-to">To</label><input id="f-to" type="date"></div>
+      </div>
+
+      <label>Days</label>
+      <div class="chips" id="f-days"></div>
+      <div class="chips" style="margin-top:6px">
+        <button type="button" class="link" data-days="1,2,3,4,5">Weekdays</button>&nbsp;·&nbsp;
+        <button type="button" class="link" data-days="0,6">Weekends</button>&nbsp;·&nbsp;
+        <button type="button" class="link" data-days="0,1,2,3,4,5,6">Every day</button>
+      </div>
+
+      <div class="row">
+        <div><label for="f-start">Earliest start</label><input id="f-start" type="time" step="900" value="10:00"></div>
+        <div><label for="f-end">Latest end</label><input id="f-end" type="time" step="900" value="16:00"></div>
+        <div><label for="f-tz">Time zone</label><select id="f-tz"></select></div>
+      </div>
+
+      <label for="f-note">Note for invitees (optional)</label>
+      <textarea id="f-note" maxlength="500" placeholder="e.g. Quick planning call for the office move."></textarea>
+
+      <p class="error" id="form-err" role="alert"></p>
+      <div class="actions"><button class="primary" type="submit" id="save">Save</button><a class="btn" href="#/">Cancel</a></div>
+    </form>
+  </section>
+
+  <!-- One group -->
+  <section id="v-group" class="hidden">
+    <p><a href="#/">&larr; All meetings</a></p>
+    <h1 id="g-title"></h1>
+    <p class="sub" id="g-summary"></p>
+    <div class="actions" style="margin:-12px 0 8px"><a class="btn" id="g-edit">Edit rules</a><button class="danger" id="g-delete" type="button">Delete</button></div>
+
+    <h2>1. Invite people</h2>
+    <div class="card">
+      <p class="note" style="margin-top:0">Send this link by email or text. No account needed. They can remove their calendar any time.</p>
+      <div class="copybox"><input id="g-link" readonly aria-label="Invite link"><button type="button" id="copy-link">Copy link</button></div>
+      <div class="actions"><button type="button" id="copy-msg">Copy an invite message</button></div>
+    </div>
+
+    <h2>2. Who's in</h2>
+    <div class="card"><ul class="people" id="g-people"></ul></div>
+
+    <h2>3. Suggested times</h2>
+    <div class="actions" style="margin:0 0 12px"><button class="primary" type="button" id="find">Find times</button></div>
+    <div id="results"></div>
+  </section>
+</main>
+<script src="/bookus/app.js"></script>
+</body>
+</html>

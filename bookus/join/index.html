@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Share when you're busy | Book Us</title>
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600&family=Roboto:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/bookus/bookus.css">
+</head>
+<body>
+<header class="top"><a href="/"><img src="/Logo_pic.png" alt="Boss Queen IT home"></a></header>
+<main>
+  <div id="banner" class="banner hidden" role="status"></div>
+  <p id="loading">Loading...</p>
+
+  <section id="v-invite" class="hidden">
+    <h1 id="i-title"></h1>
+    <p class="sub"><span id="i-org"></span> is looking for a time that works for everyone. <span id="i-when"></span></p>
+    <p id="i-note" class="card hidden"></p>
+
+    <div id="joined" class="card hidden">
+      <h2 style="margin-top:0">You're in. Thank you!</h2>
+      <p>Your busy times will be used to suggest meeting times. Nobody sees what your events are. You'll get the invite once a time is picked.</p>
+      <p class="note">Changed your mind? <button class="link" id="leave" type="button">Remove my calendar</button></p>
+    </div>
+
+    <div id="choose">
+      <h2>Share when you're busy</h2>
+      <div class="card">
+        <h3 style="margin-top:0">Google Calendar or Gmail</h3>
+        <p>One click. Book Us sees only <strong>when</strong> you're busy on your main calendar: no titles, places or guests, and it can't change anything.</p>
+        <a class="btn primary" id="google">Connect Google Calendar</a>
+        <p class="note">This is a preview, so Google may warn that the app isn't verified yet. To continue, choose <em>Advanced</em>, then the <em>Go to ...</em> link. Leave the box for "free/busy" ticked.</p>
+      </div>
+
+      <div class="card">
+        <details id="feed-box">
+          <summary>Outlook, Microsoft 365, iCloud or another calendar</summary>
+          <p>Paste a calendar link (it ends in <code>.ics</code>).</p>
+          <ol class="steps">
+            <li><strong>Outlook / Microsoft 365:</strong> open Outlook on the web, go to Settings, Calendar, Shared calendars, then <em>Publish a calendar</em>. Pick your calendar and <em>Can view when I'm busy</em>, click Publish, and copy the ICS link.</li>
+            <li><strong>iCloud:</strong> in the Calendar app, share the calendar as a Public Calendar and copy the link. Note: this link shows event titles, not just busy times.</li>
+          </ol>
+          <form id="feed-form" novalidate>
+            <div class="row">
+              <div><label for="ff-name">Your name</label><input id="ff-name" maxlength="80" autocomplete="name" required></div>
+              <div><label for="ff-email">Email (to get the invite)</label><input id="ff-email" type="email" maxlength="120" autocomplete="email"></div>
+            </div>
+            <label for="ff-url">Calendar link</label>
+            <input id="ff-url" type="url" placeholder="https://outlook.office365.com/owa/calendar/.../reachcalendar.ics" required>
+            <p class="error" id="ff-err" role="alert"></p>
+            <button class="primary" type="submit" id="ff-go">Share busy times</button>
+          </form>
+        </details>
+      </div>
+    </div>
+  </section>
+</main>
+<script src="/bookus/join/join.js"></script>
+</body>
+</html>
