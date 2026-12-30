@@ -54,13 +54,15 @@ so the booking page's token does not expire.
    - the deploy preview, e.g. `https://deploy-preview-<PR number>--bossqueenit.netlify.app/api/bookus/auth/callback`
 7. Copy the Client ID and Client secret.
 
-### 2. Netlify environment variables (Site configuration > Environment variables)
+### 2. Netlify environment variables (Project configuration > Environment variables)
+
+Only three are required: the two Google values and `BOOKUS_ORGANIZERS`.
 
 | Name | Value |
 |---|---|
 | `BOOKUS_GOOGLE_CLIENT_ID` | from step 1.7 |
 | `BOOKUS_GOOGLE_CLIENT_SECRET` | from step 1.7 (mark as secret) |
-| `BOOKUS_SECRET` | 40+ random characters, e.g. run `openssl rand -base64 48` in Terminal. Changing it later disconnects everyone. |
+| `BOOKUS_SECRET` | optional: if not set, the app makes one on first use and keeps it in the Blobs store `bookus-keys`. Setting or changing it later disconnects everyone. |
 | `BOOKUS_ORGANIZERS` | `ocean@bossqueenit.com` (comma-separate more organizers) |
 | `ANTHROPIC_API_KEY` | optional: turns on the "describe it" box |
 | `BOOKUS_AI_MODEL` | optional: defaults to `claude-opus-5-6` |

@@ -1,5 +1,5 @@
 // Book Us: ids, signed values (sessions, OAuth state) and encryption for saved calendar access.
-// Everything is derived from one secret, BOOKUS_SECRET, kept in Netlify environment variables.
+// Everything is derived from one secret: BOOKUS_SECRET if set in Netlify, otherwise one made once and kept in Blobs (store.mjs appSecret).
 import { createHash, createHmac, createCipheriv, createDecipheriv, randomBytes, timingSafeEqual } from 'node:crypto';
 
 export const b64url = (buf) => Buffer.from(buf).toString('base64url');

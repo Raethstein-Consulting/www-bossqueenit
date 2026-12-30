@@ -34,3 +34,22 @@ export async function listPeople(store, gid) {
   const out = await Promise.all(blobs.map((b) => store.get(b.key, { type: 'json' })));
   return out.filter(Boolean).sort((a, b) => a.joinedAt - b.joinedAt);
 }
+
+/**
+ * The app's signing/encryption secret. BOOKUS_SECRET in Netlify wins if set; otherwise one is made
+ * once and kept in a separate Blobs store ("bookus-keys"), so setup needs no secret pasted by hand.
+ * Deleting that blob (or changing BOOKUS_SECRET) signs everyone out and disconnects all calendars.
+ */
+export async function appSecret(env, keyStore) {
+  if (env.BOOKUS_SECRET) return env.BOOKUS_SECRET;
+  const existing = await keyStore.get('app-secret');
+  if (existing) return existing;
+  const { randomBytes } = await import('node:crypto');
+  await keyStore.set('app-secret', randomBytes(48).toString('base64url'), { onlyIfNew: true });
+  return keyStore.get('app-secret'); // re-read: if two cold starts raced, both use the one that was stored first
+}
+
+export async function netlifyKeyStore() {
+  const { getStore } = await import('@netlify/blobs');
+  return getStore({ name: 'bookus-keys', consistency: 'strong' });
+}

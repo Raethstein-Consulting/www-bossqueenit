@@ -384,3 +384,12 @@ test('health reports missing settings without secrets', async () => {
   assert.ok(body.missing.includes('BOOKUS_SECRET'));
   assert.equal(body.ai, 'off');
 });
+
+test('appSecret: env wins; otherwise one secret is made once and reused', async () => {
+  const { appSecret } = await import('../netlify/bookus-lib/store.mjs');
+  assert.equal(await appSecret({ BOOKUS_SECRET: 'from-env' }, memoryStore()), 'from-env');
+  const ks = memoryStore();
+  const a = await appSecret({}, ks);
+  assert.ok(a.length >= 60);
+  assert.equal(await appSecret({}, ks), a);
+});
