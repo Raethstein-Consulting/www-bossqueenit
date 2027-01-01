@@ -2,6 +2,7 @@
 // Paste your web app address (it ends in /exec) between the quotes.
 var API = 'https://script.google.com/macros/s/AKfycbwjE_zpVJtZ8xcDgaxOOtczraj_fNXfLACuwd6IUAF3qJ4f4PxR1YaMRZXub1tpZj1kWg/exec';
 var S, editing = null, pendingKey = null, fresh = false, busy = false, shown = '';
+var live = false; // true once Google has sent the scores; until then the page may be showing the copy kept on this phone
 var $ = function (id) { return document.getElementById(id); };
 function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
 function row(cells, tag, attr) { return '<tr ' + (attr || '') + '>' + cells.map(function (c) { return '<' + (tag || 'td') + '>' + esc(c) + '</' + (tag || 'td') + '>'; }).join('') + '</tr>'; }
@@ -13,9 +14,12 @@ function buildInputs(p) {
     return '<div><div class="name">' + esc(n) + '</div><input id="s' + i + '" inputmode="numeric" autocomplete="off"><button class="sign" data-i="' + i + '">+ / −</button></div>';
   }).join('');
 }
-function render(s) {
-  if (s.table !== shown) { shown = s.table; buildInputs(s.players); reset(); remember(s.table); }
-  S = s; $('save').disabled = busy; var c = s.current, p = s.players, top = Math.max.apply(null, c.totals);
+function render(s, isCopy) {
+  live = !isCopy;
+  if (live) keepCopy(s);
+  var who = JSON.stringify([s.table, s.players]);
+  if (who !== shown) { shown = who; buildInputs(s.players); reset(); remember(s.table); }
+  S = s; $('save').disabled = $('fresh').disabled = busy || !live; var c = s.current, p = s.players, top = Math.max.apply(null, c.totals);
   document.body.style.setProperty('--cols', p.length === 2 || p.length === 4 ? 2 : 3);
   $('pick').innerHTML = s.names.map(function (n) { return '<option value="' + esc(n) + '"' + (n === s.table ? ' selected' : '') + '>' + esc(label(n)) + '</option>'; }).join('') + (canEdit() ? '<option value="+">+ New table…</option>' : '');
   $('newBox').hidden = true;
@@ -35,8 +39,8 @@ function render(s) {
 }
 function lock(on) {
   busy = on;
-  ['del', 'cancel', 'fresh', 'pick', 'create'].forEach(function (i) { $(i).disabled = on; });
-  $('save').disabled = on || !S; // nothing to save into until the scores have loaded
+  ['del', 'cancel', 'pick', 'create'].forEach(function (i) { $(i).disabled = on; });
+  $('save').disabled = $('fresh').disabled = on || !live; // nothing to save into until Google has sent the scores
 }
 function reset() {
   editing = null; pendingKey = null; fresh = false;
@@ -44,7 +48,20 @@ function reset() {
   $('editBar').hidden = true; $('formTitle').textContent = 'This round'; $('save').textContent = 'Save round'; $('fresh').textContent = 'Start a new game';
 }
 function store(k, v) { try { if (v === undefined) return localStorage.getItem(k) || ''; localStorage.setItem(k, v); } catch (e) {} return ''; }
-var PAGE_VERSION = '2.2', scriptVersion = '';
+// The last scores seen are kept on this phone so the page can show them while Google answers.
+// They are erased on sign-out, and whenever the script stops accepting the sign-in.
+function keepCopy(s) {
+  if (token && store('rummy.token') === token) store('rummy.copy', JSON.stringify({ page: PAGE_VERSION, state: s }));
+}
+function dropCopy() { try { localStorage.removeItem('rummy.copy'); } catch (e) {} }
+function showCopy() {
+  try {
+    var c = JSON.parse(store('rummy.copy') || 'null');
+    if (!c || c.page !== PAGE_VERSION || c.state.table !== recall()) return;
+    setEditor(true); render(c.state, true);
+  } catch (e) { S = undefined; shown = ''; dropCopy(); }
+}
+var PAGE_VERSION = '2.3', scriptVersion = '';
 try { localStorage.removeItem('token'); } catch (e) {} // left over from 2.0, no longer valid
 var token = store('rummy.token');
 // Random ID for this browser. A sign-in code only works in the browser that asked for it.
@@ -57,7 +74,9 @@ function showVersion() { $('ver').textContent = 'Page ' + PAGE_VERSION + (script
 function canEdit() { return !document.documentElement.classList.contains('viewer'); }
 function setEditor(on) {
   document.documentElement.classList.toggle('viewer', !on);
-  if (!on && token) { token = ''; store('rummy.token', ''); }
+  if (on) return;
+  live = false; dropCopy();
+  if (token) { token = ''; store('rummy.token', ''); }
 }
 // A plain-text POST keeps the browser from sending a preflight that Apps Script can't answer.
 function post(action, args, tok) {
@@ -84,10 +103,12 @@ function call(fn, args, done, note, failed) {
     .catch(function (e) { lock(false); if (S) $('pick').value = S.table; $('msg').textContent = $('viewMsg').textContent = 'That did not work: ' + e.message; if (failed) failed(e); });
 }
 function showSignIn() { setEditor(false); $('app').hidden = true; $('signin').hidden = false; }
-// The page holds no scores until the script has accepted the sign-in.
+// Without a sign-in the page shows no scores, not even the copy.
 function showApp() {
   if (!token) return showSignIn();
-  $('signin').hidden = true; $('app').hidden = false; load(recall());
+  $('signin').hidden = true; $('app').hidden = false;
+  if (!S) showCopy();
+  load(recall());
 }
 function authStep(action, args, done) {
   $('send').disabled = $('check').disabled = true; $('authMsg').textContent = 'One moment…';
@@ -105,7 +126,7 @@ $('check').onclick = function () {
   });
 };
 $('out').onclick = function () {
-  if (busy) return;
+  if (busy && live) return; // let a save finish first
   store('rummy.signout', token); setEditor(false);
   location.reload(); // clears the scores from the page; finishSignOut runs as it loads
 };
@@ -164,7 +185,7 @@ function edit(r, text) {
   $('editBar').hidden = false; $('fresh').hidden = true; $('formTitle').textContent = text; $('save').textContent = 'Save fix'; window.scrollTo(0, 0);
 }
 $('rounds').onclick = function (e) {
-  var tr = e.target.closest('tr'); if (!tr || busy) return;
+  var tr = e.target.closest('tr'); if (!tr || busy || !live) return;
   if (tr.id === 'undoWin') {
     var id = S.lastDone.id;
     call('lastRoundOf', [S.table, id], function (r) { if (r) edit(r, 'Fix game ' + id + ', last round'); }, 'Loading…');
@@ -183,10 +204,14 @@ $('create').onclick = function () {
   call('createTable', [$('names').value.split(',')], function (s) { $('names').value = ''; render(s); }, 'Creating…');
 };
 function load(t) {
-  call('getState', [t], render, 'Loading…', function () { if (!S) $('title').textContent = 'Can\'t load the scores yet. Trying again…'; });
+  call('getState', [t], render, S && !live ? 'Showing your last scores. Checking for new ones…' : 'Loading…', function () {
+    if (live) return;
+    if (S) $('msg').textContent = 'Showing your last scores. Can\'t get the latest yet. Trying again…';
+    else $('title').textContent = 'Can\'t load the scores yet. Trying again…';
+  });
 }
-// If the scores never loaded, keep trying.
-function retryLoad() { if (!S && token && !busy && !document.hidden && !$('app').hidden) load(recall()); }
+// If Google hasn't sent the scores yet, keep trying.
+function retryLoad() { if (!live && token && !busy && !document.hidden && !$('app').hidden) load(recall()); }
 setInterval(retryLoad, 10000);
 window.addEventListener('online', function () { retryLoad(); finishSignOut(); });
 // Refresh when the phone wakes up, unless a score is half typed.
