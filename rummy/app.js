@@ -21,7 +21,7 @@ function render(s, isCopy) {
   if (who !== shown) { shown = who; buildInputs(s.players); reset(); remember(s.table); }
   S = s; $('save').disabled = $('fresh').disabled = busy || !live; var c = s.current, p = s.players, top = Math.max.apply(null, c.totals);
   document.body.style.setProperty('--cols', p.length === 2 || p.length === 4 ? 2 : 3);
-  $('pick').innerHTML = s.names.map(function (n) { return '<option value="' + esc(n) + '"' + (n === s.table ? ' selected' : '') + '>' + esc(label(n)) + '</option>'; }).join('') + (canEdit() ? '<option value="+">+ New table…</option>' : '');
+  $('pick').innerHTML = s.names.map(function (n) { return '<option value="' + esc(n) + '"' + (n === s.table ? ' selected' : '') + '>' + esc(label(n)) + '</option>'; }).join('') + (canEdit() ? '<option value="+">+ New game…</option>' : '');
   $('newBox').hidden = true;
   $('title').textContent = 'Game ' + c.id + ' · first to ' + s.target;
   $('totals').innerHTML = c.totals.map(function (v, i) {
@@ -61,7 +61,7 @@ function showCopy() {
     setEditor(true); render(c.state, true);
   } catch (e) { S = undefined; shown = ''; dropCopy(); }
 }
-var PAGE_VERSION = '2.3', scriptVersion = '';
+var PAGE_VERSION = '2.4', scriptVersion = '';
 try { localStorage.removeItem('token'); } catch (e) {} // left over from 2.0, no longer valid
 var token = store('rummy.token');
 // Random ID for this browser. A sign-in code only works in the browser that asked for it.
