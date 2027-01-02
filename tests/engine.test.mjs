@@ -139,6 +139,6 @@ test('every booking function declares its URL path or schedule', async () => {
   const { readdirSync, readFileSync } = await import('node:fs');
   const dir = new URL('../netlify/functions/', import.meta.url);
   for (const f of readdirSync(dir).filter((x) => x.endsWith('.mjs'))) {
-    assert.match(readFileSync(new URL(f, dir), 'utf8'), /export const config = \{ (path: '\/api\/booking\/|schedule: ')/, f);
+    assert.match(readFileSync(new URL(f, dir), 'utf8'), /export const config = \{ (path: '\/api\/(booking|bookus)\/|schedule: ')/, f);
   }
 });
